@@ -1,0 +1,78 @@
+/* CoT Pregnancy Cheat — styles */
+
+.cot-pregcheat-panel {
+	margin-top: 1em;
+	padding: 0.6em 0.8em;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.035);
+	line-height: 1.55;
+}
+
+.cot-pregcheat-title {
+	margin-bottom: 0.35em;
+	font-weight: 700;
+	letter-spacing: 0.02em;
+}
+
+.cot-pregcheat-badge {
+	display: inline-block;
+	margin-left: 0.35em;
+	padding: 0 0.4em;
+	border-radius: 4px;
+	background: rgba(217, 131, 176, 0.18);
+	color: rgb(240, 175, 205);
+	font-size: 0.8em;
+	font-weight: 600;
+	vertical-align: 0.15em;
+}
+
+.cot-pregcheat-row {
+	margin: 0.12em 0;
+}
+
+.cot-pregcheat-hint {
+	margin-top: 0.4em;
+	font-size: 0.82em;
+	opacity: 0.72;
+}
+
+.cot-pregcheat-roll {
+	margin-top: 0.9em;
+	padding: 0.55em 0.8em;
+	border-left: 3px solid rgb(217, 131, 176);
+	border-radius: 0 6px 6px 0;
+	background: rgba(217, 131, 176, 0.08);
+	line-height: 1.5;
+}
+
+.cot-pregcheat-roll-title {
+	font-weight: 700;
+	margin-bottom: 0.2em;
+}
+
+.cot-pregcheat-roll-entry {
+	margin: 0.35em 0;
+}
+
+.cot-pregcheat-roll-entry + .cot-pregcheat-roll-entry {
+	padding-top: 0.35em;
+	border-top: 1px dashed rgba(255, 255, 255, 0.15);
+}
+
+.cot-pregcheat-roll-line {
+	margin: 0.1em 0;
+}
+
+.cot-pregcheat-pass {
+	color: rgb(133, 214, 143);
+}
+
+.cot-pregcheat-fail {
+	color: rgb(230, 140, 140);
+}
+
+.cot-pregcheat-toggle-row .cot-pregcheat-hint {
+	display: block;
+	margin-top: 0.2em;
+}
