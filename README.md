@@ -35,7 +35,7 @@
 
 1. 打开游戏（本 Mod 基于 CourseOfTemptation-ModLoader-v0.8.5e-2.101.1 开发与测试）。
 2. 打开 **Mod 管理器**（界面左下角的按钮；也可尝试 Ctrl+M / Alt+M）。
-3. 选择压缩包 CoT-PregnancyCheat-v1.1.0.zip，点击 **添加旁加载Mod**，确认结果提示成功。
+3. 选择压缩包 CoT-PregnancyCheat-v1.1.1.zip，点击 **添加旁加载Mod**，确认结果提示成功。
 4. 点击 **重新载入** 刷新页面，使 Mod 生效。
 
 卸载：在 Mod 管理器中移除该旁加载 Mod，然后重新载入。
@@ -68,6 +68,7 @@
 
 ## 更新记录
 
+- v1.1.1：添加 MIT 许可证（LICENSE 随 Mod 压缩包分发）。
 - v1.1.0：新增 View Person（NPC 人物信息面板）的怀孕概率显示。
 - v1.0.1：增加脚本前置防御性分号，修复与 WhoIsHere 1.0.0 等“脚本末尾缺少分号”
   的 Mod 拼接时的 ASI 解析冲突（表现为浏览器弹窗报错、整段剧情脚本中断）。
@@ -87,8 +88,15 @@ style/pregnancy-cheat.css # 样式
 加载后可通过浏览器控制台调试：
 
 ```js
-window.COTPregCheat.version          // '1.0.0'
+window.COTPregCheat.version          // '1.1.1'
 window.COTPregCheat.shouldShowRoll() // 当前是否应显示判定
 window.COTPregCheat.buildPanelHtml() // 生成人物面板 HTML
 window.COTPregCheat.state            // 内部状态（pending / lastRoll 等）
 ```
+
+## 许可证
+
+本项目（Mod 的代码、样式、文档与压缩包）采用 **MIT License**，详见 [LICENSE](LICENSE)。
+
+> 注意：本 Mod 不包含、也不授权《Course of Temptation》游戏本体及其素材；
+> 游戏本体版权归其原作者所有。`WhoIsHere` 等第三方 Mod 亦不属于本项目。

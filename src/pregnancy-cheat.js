@@ -1,5 +1,6 @@
 /*!
- * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.1.0
+ * SPDX-License-Identifier: MIT
+ * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.1.1
  *
  * 为 Course of Temptation（SugarCube 2）提供两个作弊相关功能：
  *   1. 开启作弊时，在「人物面板」（Character 对话框）显示主角的怀孕概率明细；
@@ -12,7 +13,7 @@
  *   - 重写 setup.Pregnancy.will_become_pregnant 时完全复刻原版逻辑与随机数消耗顺序；
  *   - 若检测到该函数已被其他 Mod 改写，则改为代理调用，只读取结果、不再复刻判定。
  *
- * 依赖：sugarcube-2-ModLoader（游戏自带）。无其他 Mod 依赖。
+ * 依赖：sugarcube-2-ModLoader。无其他 Mod 依赖。
  */
 /*
  * 防御性分号：ModLoader 会把所有 scriptFileList 脚本首尾拼接成一个 <script>。
@@ -25,7 +26,7 @@
 ;(function () {
 	'use strict';
 
-	var MOD_VERSION = '1.1.0';
+	var MOD_VERSION = '1.1.1';
 	var LOG_PREFIX = '[CoT PregnancyCheat]';
 	var DEFAULT_SHOW_ROLL = true; // 作弊选项中该显示开关的默认值（未设置时）
 
