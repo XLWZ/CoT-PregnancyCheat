@@ -59,6 +59,31 @@ function makeWorld(opts = {}) {
 	window.jQuery = jQuery;
 	window.$ = jQuery;
 
+	// 模拟 ModI18N：true 表示 window.modI18N 存在；'loader'/'zip' 分别模拟仅通过 ModLoader 可检测到。
+	if (opts.modI18N === true) {
+		window.modI18N = {};
+	}
+	else if (opts.modI18N === 'loader') {
+		window.modSC2DataManager = {
+			getModLoader() {
+				return {
+					getModByNameOne(name) { return name === 'ModI18N' ? {} : null; },
+					getModZip() { return null; }
+				};
+			}
+		};
+	}
+	else if (opts.modI18N === 'zip') {
+		window.modSC2DataManager = {
+			getModLoader() {
+				return {
+					getModByNameOne() { return null; },
+					getModZip(name) { return name === 'ModI18N' ? {} : null; }
+				};
+			}
+		};
+	}
+
 	const calls = { initiate: 0, will: 0 };
 
 	const V = {
@@ -221,7 +246,7 @@ async function main() {
 			const origResult = originalWill.call(Pregnancy, c.donor, c.recv);
 			const origCalls = worldA.randomCallCount();
 
-			const world = makeWorld({ modSource });
+			const world = makeWorld({ modSource, modI18N: true });
 			world.setRandom(c.seq);
 			const wrappedResult = world.Pregnancy.will_become_pregnant(c.donor, c.recv);
 			const wrappedCalls = world.randomCallCount();
@@ -231,9 +256,138 @@ async function main() {
 		}
 	}
 
-	section('怀孕判定显示');
+	section('未加载 ModI18N 时默认使用英文');
 	{
 		const world = makeWorld({ modSource });
+		const { document, jQuery, Pregnancy } = world;
+		const donor = makePerson('Donor', { parts: ['penis'] });
+		world.setRandom([0.5, 0.2]);
+		Pregnancy.inseminated(donor, world.pc);
+		const el = document.createElement('div');
+		passageEvent(jQuery, document, el);
+		const text = el.querySelector('.cot-pregcheat-roll').textContent;
+		assert(text.indexOf('Pregnancy Check') !== -1, '英文标题');
+		assert(text.indexOf('Donor fertility') !== -1 && text.indexOf('100.0%') !== -1, '英文供体生育率');
+		assert(text.indexOf('Receiver conception chance') !== -1 && text.indexOf('30.0%') !== -1, '英文受体受孕率');
+		assert(text.indexOf('Rolls: donor') !== -1, '英文骰点');
+		assert(text.indexOf('Result: Pregnant') !== -1, '英文结果');
+		assert(text.indexOf('怀孕') === -1, '英文判定框不含中文');
+	}
+	{
+		const world = makeWorld({ modSource });
+		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
+		assert(html.indexOf('Pregnancy Chance') !== -1, '英文面板标题');
+		assert(html.indexOf('Cycle: day <b>12</b> / 28 (fertile window)') !== -1, '英文周期与易孕窗口');
+		assert(html.indexOf("Today's conception chance: <b>30.0%</b>") !== -1, '英文今日受孕率');
+		assert(html.indexOf('Single unprotected insemination (if the other can conceive): <b>30.0%</b>') !== -1, '英文单次无套概率');
+		assert(html.indexOf('If the other wears a condom: <b>0.75% ~ 2.3%</b>') !== -1, '英文戴套概率区间');
+		assert(html.indexOf('Contraception: None') !== -1, '英文避孕状态');
+		assert(html.indexOf('怀孕') === -1, '英文人物面板不含中文');
+	}
+	{
+		const world = makeWorld({ modSource, pc: makePerson('PC', { parts: ['vagina', 'penis'], fertility: 0.3 }) });
+		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
+		assert(html.indexOf("Today's donor fertility: <b>30.0%</b>") !== -1, '英文供体生育率');
+		assert(html.indexOf('Single insemination chance to impregnate the other: <b>30.0%</b> × their conception chance') !== -1, '英文使对方怀孕说明');
+	}
+	{
+		const world = makeWorld({ modSource, kink: false });
+		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
+		assert(html.indexOf('Pregnancy content is disabled in Content Options.') !== -1, '英文怀孕内容关闭提示');
+	}
+	{
+		const world = makeWorld({ modSource, pc: makePerson('PC', { parts: ['vagina', 'penis'], fertility: 0.3 }) });
+		const alice = makePerson('Alice', { parts: ['vagina'], fertility: 0.3 });
+		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(alice);
+		assert(html.indexOf('Pregnancy Chance · Alice') !== -1, '英文 NPC 面板标题');
+		assert(html.indexOf("Today's conception chance (as receiver): <b>30.0%</b>") !== -1, '英文 NPC 受体受孕率');
+		assert(html.indexOf('You inseminate Alice (unprotected): <b>9.0%</b>') !== -1, '英文 PC 使 NPC 怀孕概率');
+		assert(html.indexOf('When you wear a condom: <b>0.22% ~ 0.68%</b>') !== -1, '英文 PC 戴套概率区间');
+		assert(html.indexOf('Contraception: None') !== -1, '英文 NPC 避孕状态');
+	}
+	{
+		const world = makeWorld({ modSource });
+		const bob = makePerson('Bob', { parts: ['penis'], age: 23 });
+		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(bob);
+		assert(html.indexOf("Today's donor fertility: <b>100.0%</b>") !== -1, '英文 NPC 供体生育率');
+		assert(html.indexOf('Bob inseminates you (unprotected): <b>30.0%</b> (your conception chance today: 30.0%)') !== -1, '英文 NPC 使 PC 怀孕概率');
+	}
+	{
+		const world = makeWorld({ modSource });
+		const eve = makePerson('Eve', { parts: ['vagina'], fertility: 0.3, pregnant: true, pregnantInfo: { start: 90, days: 10, trimester: 1, donor: 'Bob' } });
+		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(eve);
+		assert(html.indexOf('Pregnant: day <b>10</b> (trimester 1)') !== -1, '英文 NPC 怀孕天数');
+		assert(html.indexOf('Recorded donor: <b>Bob</b>') !== -1, '英文 NPC 怀孕供体');
+	}
+	{
+		const world = makeWorld({ modSource });
+		const nobody = makePerson('Nobody', { parts: [] });
+		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(nobody);
+		assert(html.indexOf('cannot get themselves or anyone else pregnant') !== -1, '英文无生殖条件提示');
+	}
+	{
+		const world = makeWorld({ modSource });
+		const { document, jQuery, Pregnancy } = world;
+		const recv = makePerson('Pregnant', { parts: ['vagina'], fertility: 0.3, pregnant: true });
+		world.setRandom([0.5]);
+		Pregnancy.inseminated(makePerson('D', { parts: ['penis'] }), recv);
+		const el = document.createElement('div');
+		passageEvent(jQuery, document, el);
+		const text = el.querySelector('.cot-pregcheat-roll').textContent;
+		assert(text.indexOf('No check was performed') !== -1, '英文未判定提示');
+		assert(text.indexOf('Receiver is already pregnant') !== -1, '英文原因');
+		assert(text.indexOf('Result: Not pregnant') !== -1, '英文未怀孕结果');
+	}
+	{
+		const world = makeWorld({ modSource, customWill: function () { return true; } });
+		world.setRandom([]);
+		world.Pregnancy.inseminated(makePerson('D', { parts: ['penis'] }), world.pc);
+		const el = world.document.createElement('div');
+		passageEvent(world.jQuery, world.document, el);
+		const text = el.querySelector('.cot-pregcheat-roll').textContent;
+		assert(text.indexOf('handled by another mod') !== -1, '英文代理判定提示');
+		assert(text.indexOf('Result: Pregnant') !== -1, '英文代理判定结果');
+	}
+	{
+		const world = makeWorld({ modSource });
+		const body = world.document.getElementById('ui-dialog-body');
+		body.innerHTML = '<table class="options-table"><tr><td class="options-col-label">Cheat Toggles</td><td class="options-col-content">Freeze</td></tr></table>';
+		world.sandbox.window.COTPregCheat.scan();
+		const row = body.querySelector('.cot-pregcheat-toggle-row');
+		assert(!!row, '英文作弊开关标签可定位并注入');
+		assert(row && row.textContent.indexOf('Pregnancy Debug') !== -1, '英文选项行标签');
+		assert(row && row.textContent.indexOf('Show pregnancy check (rolls) after each insemination') !== -1, '英文选项说明');
+	}
+
+	section('ModI18N 加载检测');
+	{
+		const variants = [
+			['window.modI18N', true],
+			['ModLoader.getModByNameOne', 'loader'],
+			['ModLoader.getModZip', 'zip']
+		];
+		for (const [label, value] of variants) {
+			const world = makeWorld({ modSource, modI18N: value });
+			const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
+			assert(html.indexOf('怀孕概率') !== -1 && html.indexOf('Pregnancy Chance') === -1, label + ' 可检测到 ModI18N 并使用中文');
+		}
+		const plain = makeWorld({ modSource });
+		const html = plain.sandbox.window.COTPregCheat.buildPanelHtml();
+		assert(html.indexOf('Pregnancy Chance') !== -1 && html.indexOf('怀孕概率') === -1, '未加载 ModI18N 时使用英文');
+	}
+	{
+		const world = makeWorld({ modSource, modI18N: true });
+		const body = world.document.getElementById('ui-dialog-body');
+		body.innerHTML = '<table class="options-table"><tr><td class="options-col-label">作弊开关</td><td class="options-col-content">Freeze</td></tr></table>';
+		world.sandbox.window.COTPregCheat.scan();
+		const row = body.querySelector('.cot-pregcheat-toggle-row');
+		assert(!!row, 'ModI18N 翻译后的中文作弊开关标签可定位并注入');
+		assert(row && row.textContent.indexOf('怀孕调试') !== -1, '注入行使用中文标签');
+	}
+
+	section('怀孕判定显示');
+	{
+		const world = makeWorld({ modSource, modI18N: true });
 		const { V, document, jQuery, Pregnancy } = world;
 		const donor = makePerson('Donor', { parts: ['penis'] });
 		const recv = world.pc; // PC，受孕率 0.3
@@ -256,7 +410,7 @@ async function main() {
 
 	section('避孕套修正与未怀孕');
 	{
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const { document, jQuery, Pregnancy } = world;
 		const donor = makePerson('Condom', { parts: ['penis'], condom: 'cheap condom' });
 		const recv = world.pc;
@@ -272,7 +426,7 @@ async function main() {
 
 	section('开关与作弊状态门控');
 	{
-		const world = makeWorld({ modSource, optpregrolldebug: false });
+		const world = makeWorld({ modSource, optpregrolldebug: false, modI18N: true });
 		const { document, jQuery, Pregnancy } = world;
 		world.setRandom([0.5, 0.2]);
 		Pregnancy.inseminated(makePerson('D', { parts: ['penis'] }), world.pc);
@@ -280,7 +434,7 @@ async function main() {
 		passageEvent(jQuery, document, el);
 		assert(!el.querySelector('.cot-pregcheat-roll'), '关闭开关后不显示');
 
-		const world2 = makeWorld({ modSource, cheatsenabled: false });
+		const world2 = makeWorld({ modSource, cheatsenabled: false, modI18N: true });
 		world2.setRandom([0.5, 0.2]);
 		world2.Pregnancy.inseminated(makePerson('D2', { parts: ['penis'] }), world2.pc);
 		const el2 = world2.document.createElement('div');
@@ -290,7 +444,7 @@ async function main() {
 
 	section('无需判定的原因');
 	{
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const { document, jQuery, Pregnancy } = world;
 		const recv = makePerson('Pregnant', { parts: ['vagina'], fertility: 0.3, pregnant: true });
 		world.setRandom([0.5]);
@@ -304,7 +458,7 @@ async function main() {
 
 	section('人物面板内容');
 	{
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
 		assert(html.indexOf('怀孕概率') !== -1, '面板标题');
 		assert(html.indexOf('周期：第 <b>12</b> / 28 天（易孕窗口）') !== -1, '周期与易孕窗口');
@@ -314,28 +468,28 @@ async function main() {
 		assert(html.indexOf('避孕：无') !== -1, '避孕状态');
 	}
 	{
-		const world = makeWorld({ modSource, pc: makePerson('PC', { parts: ['vagina'], fertility: 0.3, onPill: true }) });
+		const world = makeWorld({ modSource, modI18N: true, pc: makePerson('PC', { parts: ['vagina'], fertility: 0.3, onPill: true }) });
 		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
 		assert(html.indexOf('口服避孕药（近三天漏服 0 天）') !== -1, '口服避孕药');
 	}
 	{
-		const world = makeWorld({ modSource, pc: makePerson('PC', { parts: ['vagina', 'penis'], fertility: 0.3 }) });
+		const world = makeWorld({ modSource, modI18N: true, pc: makePerson('PC', { parts: ['vagina', 'penis'], fertility: 0.3 }) });
 		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
 		assert(html.indexOf('供体今日生育率：<b>30.0%</b>') !== -1, '供体生育率');
 		assert(html.indexOf('单次内射使对方怀孕') !== -1, '使对方怀孕说明');
 	}
 	{
-		const world = makeWorld({ modSource, cheatsenabled: false });
+		const world = makeWorld({ modSource, cheatsenabled: false, modI18N: true });
 		assert(world.sandbox.window.COTPregCheat.buildPanelHtml() === '', '未开作弊时面板为空');
 	}
 	{
-		const world = makeWorld({ modSource, kink: false });
+		const world = makeWorld({ modSource, kink: false, modI18N: true });
 		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
 		assert(html.indexOf('怀孕内容已在') !== -1, '怀孕内容关闭提示');
 	}
 
 	{
-		const world = makeWorld({ modSource, pc: makePerson('PC', { parts: ['penis'], vasectomy: true }) });
+		const world = makeWorld({ modSource, modI18N: true, pc: makePerson('PC', { parts: ['penis'], vasectomy: true }) });
 		const html = world.sandbox.window.COTPregCheat.buildPanelHtml();
 		assert(html.indexOf('供体今日生育率：<b>0%</b>') !== -1, '结扎供体生育率为 0');
 		assert(html.indexOf('已做输精管结扎手术') !== -1, '结扎提示');
@@ -344,7 +498,7 @@ async function main() {
 	section('NPC 面板内容（View Person）');
 	{
 		// PC 可攻可守；NPC 为可受孕女性
-		const world = makeWorld({ modSource, pc: makePerson('PC', { parts: ['vagina', 'penis'], fertility: 0.3 }) });
+		const world = makeWorld({ modSource, modI18N: true, pc: makePerson('PC', { parts: ['vagina', 'penis'], fertility: 0.3 }) });
 		const alice = makePerson('Alice', { parts: ['vagina'], fertility: 0.3 });
 		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(alice);
 		assert(html.indexOf('怀孕概率 · Alice') !== -1, 'NPC 面板标题');
@@ -355,7 +509,7 @@ async function main() {
 	}
 	{
 		// NPC 为男性；PC 为可受孕女性
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const bob = makePerson('Bob', { parts: ['penis'], age: 23 });
 		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(bob);
 		assert(html.indexOf('今日供体生育率：<b>100.0%</b>') !== -1, 'NPC 供体生育率');
@@ -364,7 +518,7 @@ async function main() {
 	}
 	{
 		// NPC 口服避孕药 / IUD
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const alice = makePerson('Alice', { parts: ['vagina'], fertility: 0.3, onPill: true });
 		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(alice);
 		assert(html.indexOf('口服避孕药') !== -1, 'NPC 口服避孕药');
@@ -375,7 +529,7 @@ async function main() {
 	}
 	{
 		// 结扎男性
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const dave = makePerson('Dave', { parts: ['penis'], vasectomy: true });
 		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(dave);
 		assert(html.indexOf('今日供体生育率：<b>0%</b>') !== -1, '结扎供体生育率为 0');
@@ -383,7 +537,7 @@ async function main() {
 	}
 	{
 		// 已怀孕 NPC
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const eve = makePerson('Eve', { parts: ['vagina'], fertility: 0.3, pregnant: true, pregnantInfo: { start: 90, days: 10, trimester: 1, donor: 'Bob' } });
 		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(eve);
 		assert(html.indexOf('已怀孕：第 <b>10</b> 天') !== -1, 'NPC 怀孕天数');
@@ -391,23 +545,23 @@ async function main() {
 	}
 	{
 		// 没有生殖条件
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const nobody = makePerson('Nobody', { parts: [] });
 		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml(nobody);
 		assert(html.indexOf('没有可以让自己或他人怀孕的生理条件') !== -1, '无生殖条件提示');
 	}
 	{
 		// 门控与降级
-		const off = makeWorld({ modSource, cheatsenabled: false });
+		const off = makeWorld({ modSource, cheatsenabled: false, modI18N: true });
 		assert(off.sandbox.window.COTPregCheat.buildNpcPanelHtml(makePerson('Alice', { parts: ['vagina'] })) === '', '未开作弊时 NPC 面板为空');
-		const koff = makeWorld({ modSource, kink: false });
+		const koff = makeWorld({ modSource, kink: false, modI18N: true });
 		assert(koff.sandbox.window.COTPregCheat.buildNpcPanelHtml(makePerson('Alice', { parts: ['vagina'] })).indexOf('怀孕内容已在') !== -1, '怀孕内容关闭提示');
-		const broken = makeWorld({ modSource, fertilityThrows: true, quiet: true });
+		const broken = makeWorld({ modSource, fertilityThrows: true, quiet: true, modI18N: true });
 		assert(broken.sandbox.window.COTPregCheat.buildNpcPanelHtml(makePerson('Alice', { parts: ['vagina'] })).indexOf('无法读取该 NPC 的怀孕数据') !== -1, '数据缺失时降级');
 	}
 	{
 		// 字符串 NPC 名 + 遭遇对象解析
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const npc = makePerson('Alice', { parts: ['vagina'], fertility: 0.3 });
 		world.V.encounter = { pobj: function () { return npc; } };
 		const html = world.sandbox.window.COTPregCheat.buildNpcPanelHtml('Alice');
@@ -416,7 +570,7 @@ async function main() {
 
 	section('NPC 面板 DOM 注入');
 	{
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const { document } = world;
 		const body = document.getElementById('ui-dialog-body');
 		body.className = 'view-person';
@@ -442,7 +596,7 @@ async function main() {
 
 	section('人物面板 DOM 注入与重渲染');
 	{
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const { document } = world;
 		const body = document.getElementById('ui-dialog-body');
 		const host = document.createElement('div');
@@ -462,7 +616,7 @@ async function main() {
 
 	section('作弊选项注入与写回');
 	{
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const { document } = world;
 		const body = document.getElementById('ui-dialog-body');
 		body.innerHTML = '<table class="options-table"><tr><td class="options-col-label">Cheat Toggles</td><td class="options-col-content">Freeze</td></tr></table>';
@@ -485,7 +639,7 @@ async function main() {
 		const customWill = function (donor, receiver) {
 			return true; // 强制怀孕的其他 Mod
 		};
-		const world = makeWorld({ modSource, customWill });
+		const world = makeWorld({ modSource, customWill, modI18N: true });
 		assert(world.Pregnancy.__cotPregnancyCheatWrapped === true, '包装完成');
 		const donor = makePerson('D', { parts: ['penis'] });
 		const recv = world.pc;
@@ -500,7 +654,7 @@ async function main() {
 
 	section('重复初始化不会叠加包装');
 	{
-		const world = makeWorld({ modSource });
+		const world = makeWorld({ modSource, modI18N: true });
 		const first = world.Pregnancy.inseminated;
 		world.sandbox.window.COTPregCheat.init();
 		assert(world.Pregnancy.inseminated === first, '重复 init 不重复包装');

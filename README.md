@@ -1,6 +1,13 @@
-# CoT 怀孕概率作弊（CoT Pregnancy Cheat）
+# CoT Pregnancy Cheat / CoT 怀孕概率作弊
 
 [![CI](https://github.com/XLWZ/CoT-PregnancyCheat/actions/workflows/ci.yml/badge.svg)](https://github.com/XLWZ/CoT-PregnancyCheat/actions/workflows/ci.yml)
+
+**语言 / Language:** [中文](#中文) | [English](#english)
+
+---
+
+<a id="中文"></a>
+## 中文
 
 面向 **Course of Temptation**（SugarCube 2 + ModLoader）的小型作弊向 Mod。
 
@@ -33,16 +40,20 @@
    若因怀孕内容未开启、受体已怀孕、IUD、结扎等原因导致受孕率为 0，则显示
    「本次未进行判定」及原因。
 
-## 安装
+4. **双语界面**
+   检测到 **ModI18N** 已加载时界面显示中文；未加载 ModI18N（例如英文原版游戏）时，
+   所有面板、判定框与作弊选项均自动显示英文。
+
+### 安装
 
 1. 打开游戏（本 Mod 基于 CourseOfTemptation-ModLoader-v0.8.5e-2.101.1 开发与测试）。
 2. 打开 **Mod 管理器**（界面左下角的按钮；也可尝试 Ctrl+M / Alt+M）。
-3. 选择压缩包 CoT-PregnancyCheat-v1.1.1.zip，点击 **添加旁加载Mod**，确认结果提示成功。
+3. 选择压缩包 CoT-PregnancyCheat-v1.2.0.zip，点击 **添加旁加载Mod**，确认结果提示成功。
 4. 点击 **重新载入** 刷新页面，使 Mod 生效。
 
 卸载：在 Mod 管理器中移除该旁加载 Mod，然后重新载入。
 
-## 使用
+### 使用
 
 - 先开启作弊：Options → Difficulty → Cheat Mode → **Enable Cheats**。
 - 打开人物面板：左侧 **Character** 按钮 → Essentials 页底部。
@@ -50,7 +61,7 @@
 - 关闭判定显示：Options → **Cheat** → Pregnancy Debug 取消勾选。
   （该开关是存档变量 $optpregrolldebug，未设置时默认开启。）
 
-## 兼容性与说明
+### 兼容性与说明
 
 - 仅在**开启作弊**时显示；人物面板还需要开启怀孕内容（Options → Content 中的 pregnancy 相关选项）。
 - 判定显示只针对**阴道内射**事件，因为原版只在这些事件中调用怀孕判定；肛交、口交、外射等不会产生判定。
@@ -68,15 +79,17 @@
   “(intermediate value)(...) is not a function” 并中断整段剧情脚本。
   本 Mod 已对此做防御，可与 WhoIsHere 正常共存。
 
-## 更新记录
+### 更新记录
 
+- v1.2.0：实现双语界面：加载 ModI18N 时显示中文，否则显示英文；同时兼容
+  ModI18N 翻译后的中文「作弊开关」选项标签。
 - v1.1.1：添加 MIT 许可证（LICENSE 随 Mod 压缩包分发）。
 - v1.1.0：新增 View Person（NPC 人物信息面板）的怀孕概率显示。
 - v1.0.1：增加脚本前置防御性分号，修复与 WhoIsHere 1.0.0 等“脚本末尾缺少分号”
   的 Mod 拼接时的 ASI 解析冲突（表现为浏览器弹窗报错、整段剧情脚本中断）。
 - v1.0.0：首个版本。
 
-## 文件结构
+### 文件结构
 
 ```
 .github/workflows/ci.yml  # CI：运行单元测试并构建 Mod 压缩包
@@ -90,7 +103,7 @@ style/pregnancy-cheat.css # 样式
 test/                     # 开发期测试（不打包进 Mod）
 ```
 
-## 开发与 CI/CD
+### 开发与 CI/CD
 
 本地运行测试与打包：
 
@@ -103,24 +116,148 @@ npm run package   # 需要 python3；输出 dist/CoT-PregnancyCheat-v<版本>.zi
 GitHub Actions 工作流（位于 `.github/workflows/`）：
 
 - **CI**（`ci.yml`）：推送到 `master`、提交 Pull Request 或手动触发时，在 Node 22/24 上运行单元测试，并按 `boot.json` 声明的文件列表构建 Mod 压缩包，作为构建产物上传。
-- **Release**（`release.yml`）：推送形如 `v1.1.1` 的标签（或手动指定标签）时，先运行测试，校验标签与 `boot.json` 中的 `version` 一致，再打包并创建 GitHub Release，附带 `CoT-PregnancyCheat-v<版本>.zip`。
+- **Release**（`release.yml`）：推送形如 `v1.2.0` 的标签（或手动指定标签）时，先运行测试，校验标签与 `boot.json` 中的 `version` 一致，再打包并创建 GitHub Release，附带 `CoT-PregnancyCheat-v<版本>.zip`。
 
-发布新版本时，先同步更新 `boot.json`（以及 `package.json`、`README.md` 中的版本号），提交后创建并推送标签，例如：`git tag v1.1.1 && git push origin v1.1.1`。
+发布新版本时，先同步更新 `boot.json`（以及 `package.json`、`README.md` 中的版本号），提交后创建并推送标签，例如：`git tag v1.2.0 && git push origin v1.2.0`。
 
-## 开发者接口
+### 开发者接口
 
 加载后可通过浏览器控制台调试：
 
 ```js
-window.COTPregCheat.version          // '1.1.1'
+window.COTPregCheat.version          // '1.2.0'
 window.COTPregCheat.shouldShowRoll() // 当前是否应显示判定
 window.COTPregCheat.buildPanelHtml() // 生成人物面板 HTML
 window.COTPregCheat.state            // 内部状态（pending / lastRoll 等）
 ```
 
-## 许可证
+### 许可证
 
 本项目（Mod 的代码、样式、文档与压缩包）采用 **MIT License**，详见 [LICENSE](LICENSE)。
 
 > 注意：本 Mod 不包含、也不授权《Course of Temptation》游戏本体及其素材；
 > 游戏本体版权归其原作者所有。`WhoIsHere` 等第三方 Mod 亦不属于本项目。
+
+---
+
+<a id="english"></a>
+## English
+
+A small cheat-oriented mod for **Course of Temptation** (SugarCube 2 + ModLoader).
+
+After enabling cheats (Options → Difficulty → **Enable Cheats**):
+
+1. **Pregnancy chance in the Character panel**
+   Opening the **Character** panel on the left (Essentials tab) appends a pregnancy chance section at the bottom showing:
+   - Today's conception chance (including cycle, oral contraceptives, IUD/implant, and fertility multiplier);
+   - The chance of pregnancy from a single unprotected insemination, and the chance range when the other person wears a condom;
+   - If the player can impregnate others: today's donor fertility and the factor for impregnating someone with a single insemination;
+   - When pregnant: days pregnant, trimester, due date, and the recorded donor.
+
+2. **Pregnancy chance in the NPC View Person dialog**
+   Clicking an NPC's name opens the **View Person** dialog (also reachable from the People button). The mod appends a
+   "Pregnancy Chance · NPC name" section at the bottom showing:
+   - The NPC's cycle and today's conception chance (as receiver);
+   - The chance of pregnancy from a single insemination into the NPC (and the chance range when you wear a condom);
+   - The NPC's today's fertility as a donor; if the NPC can impregnate you, the chance from a single insemination by the NPC;
+   - The NPC's contraception status (oral contraceptives / IUD / implant / vasectomy);
+   - When the NPC is pregnant: days pregnant, trimester, due date, and the recorded donor.
+
+3. **Pregnancy check after each insemination (cheat option)**
+   The Options → **Cheat** page gets a new "Pregnancy Debug" toggle (enabled by default). When enabled, after each
+   **vaginal insemination** (including condom breaks), the check is shown at the end of the passage text:
+   - Donor fertility and receiver conception chance;
+   - Condom modifier (if applicable);
+   - Both rolls and their comparison against the thresholds (pass / fail);
+   - Final result (pregnant / not pregnant).
+
+   If conception chance is 0 because pregnancy content is disabled, the receiver is already pregnant, an IUD is present, a vasectomy was performed, etc.,
+   the box shows that no check was performed and lists the reasons.
+
+4. **Bilingual interface**
+   When **ModI18N** is loaded, the interface is displayed in Chinese; when ModI18N is not loaded (for example, in the original English game),
+   all panels, check boxes, and cheat options are automatically displayed in English.
+
+### Installation
+
+1. Open the game (this mod was developed and tested against CourseOfTemptation-ModLoader-v0.8.5e-2.101.1).
+2. Open the **Mod Manager** (the button in the lower-left corner; Ctrl+M / Alt+M may also work).
+3. Select the archive CoT-PregnancyCheat-v1.2.0.zip and click **Add Sideloaded Mod**, then confirm the success message.
+4. Click **Reload** to refresh the page and activate the mod.
+
+Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
+
+### Usage
+
+- Enable cheats first: Options → Difficulty → Cheat Mode → **Enable Cheats**.
+- Open the Character panel: left **Character** button → bottom of the Essentials tab.
+- Open the NPC panel: click an NPC's name in the passage text or People list → bottom of the View Person dialog.
+- Hide the check display: Options → **Cheat** → uncheck Pregnancy Debug.
+  (This toggle is the save variable `$optpregrolldebug`; when unset it defaults to enabled.)
+
+### Compatibility & Notes
+
+- Only shown while **cheats are enabled**; the Character panel also requires pregnancy content to be enabled (the pregnancy-related options under Options → Content).
+- The check display only covers **vaginal insemination** events, because the base game only calls the pregnancy check for those events; anal, oral, and external ejaculation do not produce a check.
+- This mod **does not change any probabilities**: it reproduces the base game's `setup.Pregnancy.will_become_pregnant` logic and `State.random()` consumption order exactly, and only records values for display.
+- If another mod has already modified `will_become_pregnant`, this mod degrades to "delegate the call and only display the result" and does not override the other mod's logic.
+- This mod works by wrapping functions in `setup.Pregnancy` and listening to SugarCube's `:passagerender` event. It does not modify any passages and should theoretically be compatible with the vast majority of mods.
+- If a game update changes the `#character-dialog` / `setup.Pregnancy` structure, the panels may stop appearing; the check wrapper detects the vanilla check line and automatically degrades to result-only display if detection fails.
+- The script file starts with a defensive semicolon (`;`): ModLoader concatenates all mod scripts into a single `<script>`. If the previous mod's script is missing a trailing semicolon (for example, `wihscript.js` in WhoIsHere 1.0.0) and the next statement starts with `(`, the browser reports "(intermediate value)(...) is not a function" and aborts the entire story script. This mod guards against that and can coexist with WhoIsHere normally.
+
+### Changelog
+
+- v1.2.0: Implemented a bilingual interface: Chinese when ModI18N is loaded, English otherwise; also supports the Chinese "作弊开关" option label produced by ModI18N.
+- v1.1.1: Added the MIT License (LICENSE is distributed with the mod archive).
+- v1.1.0: Added pregnancy chance display to the View Person (NPC info) panel.
+- v1.0.1: Added a leading defensive semicolon to the script, fixing ASI parsing conflicts when concatenated with mods such as WhoIsHere 1.0.0 whose scripts lack a trailing semicolon (symptoms: browser error pop-up and the entire story script halting).
+- v1.0.0: Initial release.
+
+### File Structure
+
+```
+.github/workflows/ci.yml      # CI: runs unit tests and builds the mod archive
+.github/workflows/release.yml # CD: verifies the tag version, tests, packages, and publishes a GitHub Release
+boot.json
+README.md
+package.json                  # Test dependencies and npm scripts (not packaged in the mod)
+scripts/package.py            # Builds dist/CoT-PregnancyCheat-v<version>.zip from the boot.json file lists
+src/pregnancy-cheat.js        # Main mod logic
+style/pregnancy-cheat.css     # Styles
+test/                         # Development-time tests (not packaged in the mod)
+```
+
+### Development & CI/CD
+
+Run tests and packaging locally:
+
+```bash
+npm ci
+npm test
+npm run package   # requires python3; outputs dist/CoT-PregnancyCheat-v<version>.zip
+```
+
+GitHub Actions workflows (under `.github/workflows/`):
+
+- **CI** (`ci.yml`): on pushes to `master`, pull requests, or manual triggers, runs unit tests on Node 22/24 and builds the mod archive from the file lists declared in `boot.json`, uploading it as a build artifact.
+- **Release** (`release.yml`): when a tag such as `v1.2.0` is pushed (or a tag is specified manually), runs tests first, verifies the tag matches `version` in `boot.json`, then packages the mod and creates a GitHub Release with `CoT-PregnancyCheat-v<version>.zip` attached.
+
+When releasing a new version, update `boot.json` (as well as the version in `package.json` and `README.md`) first, commit, then create and push the tag, for example: `git tag v1.2.0 && git push origin v1.2.0`.
+
+### Developer Interface
+
+After loading, you can debug from the browser console:
+
+```js
+window.COTPregCheat.version          // '1.2.0'
+window.COTPregCheat.shouldShowRoll() // whether the check should currently be shown
+window.COTPregCheat.buildPanelHtml() // builds the Character panel HTML
+window.COTPregCheat.state            // internal state (pending / lastRoll, etc.)
+```
+
+### License
+
+This project (the mod's code, styles, documentation, and archive) is licensed under the **MIT License**; see [LICENSE](LICENSE).
+
+> Note: This mod does not include or license the Course of Temptation game itself or its assets;
+> copyright in the game belongs to its original author. Third-party mods such as `WhoIsHere` are not part of this project.

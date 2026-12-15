@@ -1,6 +1,6 @@
 /*!
  * SPDX-License-Identifier: MIT
- * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.1.1
+ * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.2.0
  *
  * 为 Course of Temptation（SugarCube 2）提供两个作弊相关功能：
  *   1. 开启作弊时，在「人物面板」（Character 对话框）显示主角的怀孕概率明细；
@@ -26,7 +26,7 @@
 ;(function () {
 	'use strict';
 
-	var MOD_VERSION = '1.1.1';
+	var MOD_VERSION = '1.2.0';
 	var LOG_PREFIX = '[CoT PregnancyCheat]';
 	var DEFAULT_SHOW_ROLL = true; // 作弊选项中该显示开关的默认值（未设置时）
 
@@ -52,6 +52,31 @@
 
 	function safeCall(fn, fallback) {
 		try { return fn(); } catch (e) { logError(e); return fallback; }
+	}
+
+	// 检测 ModI18N 是否已加载：加载时界面用中文，未加载时（英文原版游戏）用英文。
+	function hasModI18N() {
+		try {
+			if (window.modI18N) return true;
+		} catch (ignore) {}
+		try {
+			var manager = window.modSC2DataManager;
+			var loader = (manager && typeof manager.getModLoader === 'function') ? manager.getModLoader() : null;
+			if (loader) {
+				if (typeof loader.getModByNameOne === 'function' && loader.getModByNameOne('ModI18N')) return true;
+				if (typeof loader.getModZip === 'function' && loader.getModZip('ModI18N')) return true;
+			}
+		} catch (ignore) {}
+		return false;
+	}
+
+	function isChinese() {
+		return hasModI18N();
+	}
+
+	// 根据 ModI18N 是否加载选择中文或英文字符串
+	function L(zh, en) {
+		return isChinese() ? zh : en;
 	}
 
 	function vars() {
@@ -101,13 +126,13 @@
 	function nameOf(npc) {
 		if (npc == null) return '?';
 		var v = vars();
-		if (v && v.pc && safeCall(function () { return v.pc.equals(npc); }, false)) return '你';
+		if (v && v.pc && safeCall(function () { return v.pc.equals(npc); }, false)) return L('你', 'You');
 		var n = safeCall(function () { return setup.people.get_name(npc); }, undefined);
 		if (!n) {
 			// 兜底：临时 NPC / 不在人物数据库中的对象
 			n = (typeof npc === 'string') ? npc : (npc && (npc.person || npc.name)) || '?';
 		}
-		return (n === 'PC') ? '你' : n;
+		return (n === 'PC') ? L('你', 'You') : n;
 	}
 
 	// 游戏中所有避孕套的生育率系数范围（用于面板估算戴套后的概率区间）
@@ -132,6 +157,13 @@
 		return labels[tri - 1] || String(tri);
 	}
 
+	function pregnantLine(days, tri, due, left) {
+		if (isChinese()) {
+			return '已怀孕：第 <b>' + days + '</b> 天（第' + trimesterLabel(tri) + '孕期），预产日：第 ' + due + ' 天（还有 ' + left + ' 天）';
+		}
+		return 'Pregnant: day <b>' + days + '</b> (trimester ' + tri + '), due on day ' + due + ' (' + left + ' days left)';
+	}
+
 	/* ------------------------------------------------------------------ */
 	/* 人物面板：怀孕概率                                                   */
 	/* ------------------------------------------------------------------ */
@@ -140,9 +172,9 @@
 		var isNpc = panelKind === 'npc';
 		var id = isNpc ? 'cot-pregcheat-npc-panel' : 'cot-pregcheat-panel';
 		var cls = 'cot-pregcheat-panel' + (isNpc ? ' cot-pregcheat-npc-panel' : '');
-		var title = titleText || '怀孕概率';
+		var title = titleText || L('怀孕概率', 'Pregnancy Chance');
 		var html = '<div class="' + cls + '" id="' + id + '">';
-		html += '<div class="cot-pregcheat-title">' + title + ' <span class="cot-pregcheat-badge">作弊</span></div>';
+		html += '<div class="cot-pregcheat-title">' + title + ' <span class="cot-pregcheat-badge">' + L('作弊', 'Cheat') + '</span></div>';
 		for (var i = 0; i < rows.length; i++) {
 			html += '<div class="cot-pregcheat-row">' + rows[i] + '</div>';
 		}
@@ -159,7 +191,7 @@
 		if (!P) return '';
 
 		if (!pregContentOn()) {
-			return wrapPanelHtml(['怀孕内容已在「内容选项」中关闭。'], null);
+			return wrapPanelHtml([L('怀孕内容已在「内容选项」中关闭。', 'Pregnancy content is disabled in Content Options.')], null);
 		}
 
 		var pc = v.pc;
@@ -169,7 +201,7 @@
 		var pregnant = safeCall(function () { return P.is_pregnant(pc); }, false);
 
 		if (!canGet && !canGive) {
-			rows.push('你没有可以让自己或他人怀孕的生理条件。');
+			rows.push(L('你没有可以让自己或他人怀孕的生理条件。', 'You are not physically able to get yourself or anyone else pregnant.'));
 		}
 
 		if (pregnant) {
@@ -179,32 +211,32 @@
 			var dur = safeCall(function () { return P.duration(); }, 0);
 			var due = info ? (info.start + dur) : 0;
 			var left = due ? Math.max(0, due - v.gameday) : 0;
-			rows.push('已怀孕：第 <b>' + days + '</b> 天（第' + trimesterLabel(tri) + '孕期），预产日：第 ' + due + ' 天（还有 ' + left + ' 天）');
+			rows.push(pregnantLine(days, tri, due, left));
 			if (info && info.donor) {
-				rows.push('记录中的供体：<b>' + esc(info.donor === 'PC' ? '你' : info.donor) + '</b>');
+				rows.push(L('记录中的供体：<b>', 'Recorded donor: <b>') + esc(info.donor === 'PC' ? L('你', 'You') : info.donor) + '</b>');
 			}
-			rows.push('受孕率：<b>0%</b>（已怀孕）');
+			rows.push(L('受孕率：<b>0%</b>（已怀孕）', 'Conception chance: <b>0%</b> (already pregnant)'));
 		}
 
 		if (canGet && !pregnant) {
 			var cyc = safeCall(function () { return P.cycle_day(pc); }, 0);
 			var fert = safeCall(function () { return P.fertility_today(pc); }, 0);
-			var windowLabel = (cyc >= 8 && cyc <= 15) ? '（易孕窗口）' : '';
-			rows.push('周期：第 <b>' + cyc + '</b> / 28 天' + windowLabel);
-			rows.push('今日受孕率：<b>' + fmtPct(fert) + '</b>');
-			rows.push('单次无套内射（对方可生育）：<b>' + fmtPct(fert) + '</b>');
+			var windowLabel = (cyc >= 8 && cyc <= 15) ? L('（易孕窗口）', ' (fertile window)') : '';
+			rows.push(L('周期：第 <b>', 'Cycle: day <b>') + cyc + L('</b> / 28 天', '</b> / 28') + windowLabel);
+			rows.push(L('今日受孕率：<b>', "Today's conception chance: <b>") + fmtPct(fert) + '</b>');
+			rows.push(L('单次无套内射（对方可生育）：<b>', 'Single unprotected insemination (if the other can conceive): <b>') + fmtPct(fert) + '</b>');
 			var cm = condomMultiplierRange();
 			if (cm && fert > 0) {
-				rows.push('对方戴避孕套时：<b>' + fmtPct(fert * cm.min) + ' ~ ' + fmtPct(fert * cm.max) + '</b>');
+				rows.push(L('对方戴避孕套时：<b>', 'If the other wears a condom: <b>') + fmtPct(fert * cm.min) + ' ~ ' + fmtPct(fert * cm.max) + '</b>');
 			}
 		}
 
 		if (canGive) {
 			var donorF = safeCall(function () { return P.fertility_today(pc); }, 0);
-			rows.push('供体今日生育率：<b>' + fmtPct(donorF) + '</b>');
-			rows.push('单次内射使对方怀孕：<b>' + fmtPct(donorF) + '</b> × 对方受孕率');
+			rows.push(L('供体今日生育率：<b>', "Today's donor fertility: <b>") + fmtPct(donorF) + '</b>');
+			rows.push(L('单次内射使对方怀孕：<b>', 'Single insemination chance to impregnate the other: <b>') + fmtPct(donorF) + L('</b> × 对方受孕率', '</b> × their conception chance'));
 			if (!canGet && safeCall(function () { return P.has_vasectomy(pc); }, false)) {
-				rows.push('已做输精管结扎手术。');
+				rows.push(L('已做输精管结扎手术。', 'Has had a vasectomy.'));
 			}
 		}
 
@@ -213,20 +245,20 @@
 			var contraceptives = [];
 			if (safeCall(function () { return P.on_birth_control(pc); }, false)) {
 				var missed = safeCall(function () { return P.pills_missed(); }, 0);
-				contraceptives.push('口服避孕药（近三天漏服 ' + missed + ' 天）');
+				contraceptives.push(L('口服避孕药（近三天漏服 ' + missed + ' 天）', 'Oral contraceptives (missed ' + missed + ' day(s) in the last three days)'));
 			}
 			if (safeCall(function () { return P.has_iud(pc); }, false)) {
-				contraceptives.push('宫内节育器 / 皮下埋植');
+				contraceptives.push(L('宫内节育器 / 皮下埋植', 'IUD / implant'));
 			}
-			rows.push('避孕：' + (contraceptives.length ? contraceptives.join('、') : '无'));
+			rows.push(L('避孕：', 'Contraception: ') + (contraceptives.length ? contraceptives.join(L('、', ', ')) : L('无', 'None')));
 		}
 
 		var mult = v.optfertility;
 		if (typeof mult === 'number' && Math.abs(mult - 1) > 1e-9) {
-			rows.push('生育率倍率：×' + mult + '（难度选项）');
+			rows.push(L('生育率倍率：×', 'Fertility multiplier: ×') + mult + L('（难度选项）', ' (difficulty option)'));
 		}
 
-		var hint = '按当前周期、避孕状态与生育率设置实时计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。';
+		var hint = L('按当前周期、避孕状态与生育率设置实时计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。', 'Calculated live from the current cycle, contraception, and fertility settings. Actual check = donor fertility × receiver conception chance (then multiplied by the condom factor); both must pass separate rolls.');
 		return wrapPanelHtml(rows, hint);
 	}
 
@@ -267,9 +299,9 @@
 		var name = displayNpcName(obj);
 		if (v.pc && safeCall(function () { return v.pc.equals(obj); }, false)) return '';
 
-		var title = '怀孕概率 · ' + esc(name);
+		var title = L('怀孕概率 · ', 'Pregnancy Chance · ') + esc(name);
 		if (!pregContentOn()) {
-			return wrapPanelHtml(['怀孕内容已在「内容选项」中关闭。'], null, title, 'npc');
+			return wrapPanelHtml([L('怀孕内容已在「内容选项」中关闭。', 'Pregnancy content is disabled in Content Options.')], null, title, 'npc');
 		}
 
 		var canGet = safeCall(function () { return P.can_get_pregnant(obj); }, false);
@@ -278,14 +310,14 @@
 		var fert = safeCall(function () { return P.fertility_today(obj); }, undefined);
 		if (fert === undefined) {
 			return wrapPanelHtml(
-				['无法读取该 NPC 的怀孕数据（临时 NPC 或人物数据缺失）。'],
+				[L('无法读取该 NPC 的怀孕数据（临时 NPC 或人物数据缺失）。', 'Unable to read this NPC\'s pregnancy data (temporary NPC or missing character data).')],
 				null, title, 'npc'
 			);
 		}
 
 		var rows = [];
 		if (!canGet && !canGive) {
-			rows.push('该 NPC 没有可以让自己或他人怀孕的生理条件。');
+			rows.push(L('该 NPC 没有可以让自己或他人怀孕的生理条件。', 'This NPC cannot get themselves or anyone else pregnant.'));
 		}
 
 		if (pregnant) {
@@ -295,11 +327,11 @@
 			var dur = safeCall(function () { return P.duration(); }, 0);
 			var due = info ? (info.start + dur) : 0;
 			var left = due ? Math.max(0, due - v.gameday) : 0;
-			rows.push('已怀孕：第 <b>' + days + '</b> 天（第' + trimesterLabel(tri) + '孕期），预产日：第 ' + due + ' 天（还有 ' + left + ' 天）');
+			rows.push(pregnantLine(days, tri, due, left));
 			if (info && info.donor) {
-				rows.push('记录中的供体：<b>' + esc(info.donor === 'PC' ? '你' : info.donor) + '</b>');
+				rows.push(L('记录中的供体：<b>', 'Recorded donor: <b>') + esc(info.donor === 'PC' ? L('你', 'You') : info.donor) + '</b>');
 			}
-			rows.push('受孕率：<b>0%</b>（已怀孕）');
+			rows.push(L('受孕率：<b>0%</b>（已怀孕）', 'Conception chance: <b>0%</b> (already pregnant)'));
 		}
 
 		var pcCanGet = safeCall(function () { return v.pc ? P.can_get_pregnant(v.pc) : false; }, false);
@@ -309,42 +341,42 @@
 
 		if (canGet && !pregnant) {
 			var cyc = safeCall(function () { return P.cycle_day(obj); }, 0);
-			var windowLabel = (cyc >= 8 && cyc <= 15) ? '（易孕窗口）' : '';
-			rows.push('周期：第 <b>' + cyc + '</b> / 28 天' + windowLabel);
-			rows.push('今日受孕率（作为受体）：<b>' + fmtPct(fert) + '</b>');
+			var windowLabel = (cyc >= 8 && cyc <= 15) ? L('（易孕窗口）', ' (fertile window)') : '';
+			rows.push(L('周期：第 <b>', 'Cycle: day <b>') + cyc + L('</b> / 28 天', '</b> / 28') + windowLabel);
+			rows.push(L('今日受孕率（作为受体）：<b>', "Today's conception chance (as receiver): <b>") + fmtPct(fert) + '</b>');
 			if (pcCanGive && typeof pcFert === 'number') {
 				var pcToNpc = pcFert * fert;
-				rows.push('你内射 ' + esc(name) + '（无套）：<b>' + fmtPct(pcToNpc) + '</b>');
+				rows.push(L('你内射 ', 'You inseminate ') + esc(name) + L('（无套）：<b>', ' (unprotected): <b>') + fmtPct(pcToNpc) + '</b>');
 				if (cm && pcToNpc > 0) {
-					rows.push('你戴避孕套时：<b>' + fmtPct(pcToNpc * cm.min) + ' ~ ' + fmtPct(pcToNpc * cm.max) + '</b>');
+					rows.push(L('你戴避孕套时：<b>', 'When you wear a condom: <b>') + fmtPct(pcToNpc * cm.min) + ' ~ ' + fmtPct(pcToNpc * cm.max) + '</b>');
 				}
 			}
 			var contraceptives = [];
-			if (safeCall(function () { return P.on_birth_control(obj); }, false)) contraceptives.push('口服避孕药');
-			if (safeCall(function () { return P.has_iud(obj); }, false)) contraceptives.push('宫内节育器 / 皮下埋植');
-			rows.push('避孕：' + (contraceptives.length ? contraceptives.join('、') : '无'));
+			if (safeCall(function () { return P.on_birth_control(obj); }, false)) contraceptives.push(L('口服避孕药', 'Oral contraceptives'));
+			if (safeCall(function () { return P.has_iud(obj); }, false)) contraceptives.push(L('宫内节育器 / 皮下埋植', 'IUD / implant'));
+			rows.push(L('避孕：', 'Contraception: ') + (contraceptives.length ? contraceptives.join(L('、', ', ')) : L('无', 'None')));
 		}
 
 		if (canGive && !pregnant) {
-			rows.push('今日供体生育率：<b>' + fmtPct(fert) + '</b>');
+			rows.push(L('今日供体生育率：<b>', "Today's donor fertility: <b>") + fmtPct(fert) + '</b>');
 			if (pcCanGet && typeof pcFert === 'number') {
 				var npcToPc = fert * pcFert;
-				rows.push(esc(name) + ' 内射你（无套）：<b>' + fmtPct(npcToPc) + '</b>（你今日受孕率 ' + fmtPct(pcFert) + '）');
+				rows.push(esc(name) + L(' 内射你（无套）：<b>', ' inseminates you (unprotected): <b>') + fmtPct(npcToPc) + L('</b>（你今日受孕率 ', '</b> (your conception chance today: ') + fmtPct(pcFert) + L('）', ')'));
 				if (cm && npcToPc > 0) {
-					rows.push('戴避孕套时：<b>' + fmtPct(npcToPc * cm.min) + ' ~ ' + fmtPct(npcToPc * cm.max) + '</b>');
+					rows.push(L('戴避孕套时：<b>', 'When a condom is worn: <b>') + fmtPct(npcToPc * cm.min) + ' ~ ' + fmtPct(npcToPc * cm.max) + '</b>');
 				}
 			}
 			if (!canGet && safeCall(function () { return P.has_vasectomy(obj); }, false)) {
-				rows.push('该 NPC 已做输精管结扎。');
+				rows.push(L('该 NPC 已做输精管结扎。', 'This NPC has had a vasectomy.'));
 			}
 		}
 
 		var mult = v.optfertility;
 		if (typeof mult === 'number' && Math.abs(mult - 1) > 1e-9) {
-			rows.push('生育率倍率：×' + mult + '（难度选项）');
+			rows.push(L('生育率倍率：×', 'Fertility multiplier: ×') + mult + L('（难度选项）', ' (difficulty option)'));
 		}
 
-		var hint = '基于当前周期、避孕状态与生育率设置计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。作弊显示可能剧透 NPC 的隐藏状态。';
+		var hint = L('基于当前周期、避孕状态与生育率设置计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。作弊显示可能剧透 NPC 的隐藏状态。', 'Calculated from the current cycle, contraception, and fertility settings. Actual check = donor fertility × receiver conception chance (then multiplied by the condom factor); both must pass separate rolls. Cheat display may spoil hidden NPC state.');
 		return wrapPanelHtml(rows, hint, title, 'npc');
 	}
 
@@ -393,17 +425,17 @@
 		var out = [];
 		safeCall(function () {
 			var P = setup.Pregnancy;
-			if (!pregContentOn()) out.push('怀孕内容未开启');
+			if (!pregContentOn()) out.push(L('怀孕内容未开启', 'Pregnancy content is disabled'));
 			var recv = info.receiver, donor = info.donor;
 			if (recv) {
-				if (P.is_pregnant(recv)) out.push('受体已怀孕');
-				else if (!P.can_get_pregnant(recv)) out.push('受体不能怀孕');
-				else if (!P.is_fertile(recv)) out.push('受体生育率为 0（年龄）');
-				else if (P.has_iud(recv)) out.push('受体有宫内节育器/皮下埋植');
+				if (P.is_pregnant(recv)) out.push(L('受体已怀孕', 'Receiver is already pregnant'));
+				else if (!P.can_get_pregnant(recv)) out.push(L('受体不能怀孕', 'Receiver cannot get pregnant'));
+				else if (!P.is_fertile(recv)) out.push(L('受体生育率为 0（年龄）', 'Receiver fertility is 0 (age)'));
+				else if (P.has_iud(recv)) out.push(L('受体有宫内节育器/皮下埋植', 'Receiver has an IUD/implant'));
 			}
 			if (donor) {
-				if (!P.is_fertile(donor)) out.push('供体生育率为 0（年龄）');
-				else if (P.has_vasectomy(donor)) out.push('供体已结扎');
+				if (!P.is_fertile(donor)) out.push(L('供体生育率为 0（年龄）', 'Donor fertility is 0 (age)'));
+				else if (P.has_vasectomy(donor)) out.push(L('供体已结扎', 'Donor has had a vasectomy'));
 			}
 		});
 		return out;
@@ -443,7 +475,7 @@
 		}
 		if (!vanillaWill) {
 			try {
-				console.warn(LOG_PREFIX, 'will_become_pregnant 似乎已被其他 Mod 修改，将只读取结果、不再复刻骰点。');
+				console.warn(LOG_PREFIX, L('will_become_pregnant 似乎已被其他 Mod 修改，将只读取结果、不再复刻骰点。', 'will_become_pregnant appears to have been modified by another mod; only the result will be read and rolls will no longer be reproduced.'));
 			} catch (ignore) {}
 		}
 
@@ -528,48 +560,50 @@
 
 	function buildRollEntryHtml(info) {
 		var html = '<div class="cot-pregcheat-roll-entry">';
-		html += '<div class="cot-pregcheat-roll-line">供体：<b>' + esc(info.donorName) + '</b> · 受体：<b>' + esc(info.receiverName) + '</b></div>';
+		html += '<div class="cot-pregcheat-roll-line">' + L('供体：', 'Donor: ') + '<b>' + esc(info.donorName) + '</b> · ' + L('受体：', 'Receiver: ') + '<b>' + esc(info.receiverName) + '</b></div>';
 
 		if (info.delegated) {
-			html += '<div class="cot-pregcheat-roll-line">判定逻辑由其他 Mod 接管，本 Mod 只能读取结果。</div>';
-			html += '<div class="cot-pregcheat-roll-line">结果：' + (info.result ? '<b class="cot-pregcheat-pass">怀孕</b>' : '<b class="cot-pregcheat-fail">未怀孕</b>') + '</div>';
+			html += '<div class="cot-pregcheat-roll-line">' + L('判定逻辑由其他 Mod 接管，本 Mod 只能读取结果。', 'Pregnancy logic is handled by another mod; this mod can only read the result.') + '</div>';
+			html += '<div class="cot-pregcheat-roll-line">' + L('结果：', 'Result: ') + (info.result ? '<b class="cot-pregcheat-pass">' + L('怀孕', 'Pregnant') + '</b>' : '<b class="cot-pregcheat-fail">' + L('未怀孕', 'Not pregnant') + '</b>') + '</div>';
 			return html + '</div>';
 		}
 
 		if (info.shortCircuit) {
-			html += '<div class="cot-pregcheat-roll-line">本次未进行判定（供体或受体受孕率为 0）。</div>';
+			html += '<div class="cot-pregcheat-roll-line">' + L('本次未进行判定（供体或受体受孕率为 0）。', 'No check was performed (donor or receiver fertility is 0).') + '</div>';
 			if (info.reasons && info.reasons.length) {
-				html += '<div class="cot-pregcheat-roll-line">原因：' + info.reasons.map(esc).join('；') + '</div>';
+				html += '<div class="cot-pregcheat-roll-line">' + L('原因：', 'Reason: ') + info.reasons.map(esc).join(L('；', '; ')) + '</div>';
 			}
-			html += '<div class="cot-pregcheat-roll-line">结果：<b class="cot-pregcheat-fail">未怀孕</b></div>';
+			html += '<div class="cot-pregcheat-roll-line">' + L('结果：', 'Result: ') + '<b class="cot-pregcheat-fail">' + L('未怀孕', 'Not pregnant') + '</b></div>';
 			return html + '</div>';
 		}
 
 		var condomNote = '';
 		if (info.condomMultiplier != null) {
-			condomNote = '（' + esc(info.condomItem || '避孕套') + ' ×' + info.condomMultiplier + '）';
+			condomNote = L('（', ' (') + esc(info.condomItem || L('避孕套', 'condom')) + ' ×' + info.condomMultiplier + L('）', ')');
 		}
-		html += '<div class="cot-pregcheat-roll-line">供体生育率：<b>' + fmtPct(info.donorFEffective) + '</b>' + condomNote +
-			' · 受体受孕率：<b>' + fmtPct(info.receiverF) + '</b></div>';
+		html += '<div class="cot-pregcheat-roll-line">' + L('供体生育率：<b>', 'Donor fertility: <b>') + fmtPct(info.donorFEffective) + '</b>' + condomNote +
+			L(' · 受体受孕率：<b>', ' · Receiver conception chance: <b>') + fmtPct(info.receiverF) + '</b></div>';
 
-		var dice = '骰点：供体 ' + fmtRoll(info.donorRoll) + ' &lt; ' + fmtPct(info.donorFEffective) + ' → ' +
-			(info.donorPassed ? '<span class="cot-pregcheat-pass">通过</span>' : '<span class="cot-pregcheat-fail">失败</span>');
+		var passText = L('通过', 'Pass');
+		var failText = L('失败', 'Fail');
+		var dice = L('骰点：供体 ', 'Rolls: donor ') + fmtRoll(info.donorRoll) + ' &lt; ' + fmtPct(info.donorFEffective) + ' → ' +
+			(info.donorPassed ? '<span class="cot-pregcheat-pass">' + passText + '</span>' : '<span class="cot-pregcheat-fail">' + failText + '</span>');
 		if (info.donorPassed) {
-			dice += '；受体 ' + fmtRoll(info.receiverRoll) + ' &lt; ' + fmtPct(info.receiverF) + ' → ' +
-				(info.receiverPassed ? '<span class="cot-pregcheat-pass">通过</span>' : '<span class="cot-pregcheat-fail">失败</span>');
+			dice += L('；受体 ', '; receiver ') + fmtRoll(info.receiverRoll) + ' &lt; ' + fmtPct(info.receiverF) + ' → ' +
+				(info.receiverPassed ? '<span class="cot-pregcheat-pass">' + passText + '</span>' : '<span class="cot-pregcheat-fail">' + failText + '</span>');
 		}
 		html += '<div class="cot-pregcheat-roll-line">' + dice + '</div>';
-		html += '<div class="cot-pregcheat-roll-line">结果：' + (info.result ? '<b class="cot-pregcheat-pass">怀孕</b>' : '<b class="cot-pregcheat-fail">未怀孕</b>') + '</div>';
+		html += '<div class="cot-pregcheat-roll-line">' + L('结果：', 'Result: ') + (info.result ? '<b class="cot-pregcheat-pass">' + L('怀孕', 'Pregnant') + '</b>' : '<b class="cot-pregcheat-fail">' + L('未怀孕', 'Not pregnant') + '</b>') + '</div>';
 		return html + '</div>';
 	}
 
 	function buildRollBoxHtml(infos) {
 		var html = '<div class="cot-pregcheat-roll" id="cot-pregcheat-roll">';
-		html += '<div class="cot-pregcheat-roll-title">怀孕判定 <span class="cot-pregcheat-badge">作弊</span></div>';
+		html += '<div class="cot-pregcheat-roll-title">' + L('怀孕判定', 'Pregnancy Check') + ' <span class="cot-pregcheat-badge">' + L('作弊', 'Cheat') + '</span></div>';
 		for (var i = 0; i < infos.length; i++) {
 			html += buildRollEntryHtml(infos[i]);
 		}
-		html += '<div class="cot-pregcheat-hint">每个内射事件触发一次怀孕判定。仅在开启作弊、开启怀孕内容且作弊选项开启时显示。</div>';
+		html += '<div class="cot-pregcheat-hint">' + L('每个内射事件触发一次怀孕判定。仅在开启作弊、开启怀孕内容且作弊选项开启时显示。', 'Each insemination event triggers one pregnancy check. Shown only when cheats, pregnancy content, and the cheat option are all enabled.') + '</div>';
 		return html + '</div>';
 	}
 
@@ -602,7 +636,7 @@
 
 		var labelCell = document.createElement('td');
 		labelCell.className = 'options-col-label';
-		labelCell.textContent = 'Pregnancy Debug';
+		labelCell.textContent = L('怀孕调试', 'Pregnancy Debug');
 
 		var contentCell = document.createElement('td');
 		contentCell.className = 'options-col-content';
@@ -615,12 +649,12 @@
 		input.checked = showRollSetting();
 		input.addEventListener('change', onToggleChange);
 		label.appendChild(input);
-		label.appendChild(document.createTextNode(' 每次内射后显示怀孕判定（骰点）'));
+		label.appendChild(document.createTextNode(L(' 每次内射后显示怀孕判定（骰点）', ' Show pregnancy check (rolls) after each insemination')));
 
 		var br = document.createElement('br');
 		var hint = document.createElement('span');
 		hint.className = 'cot-pregcheat-hint';
-		hint.textContent = '显示供体/受体生育率、避孕套修正、骰点与判定结果；默认开启，仅在开启作弊时生效。';
+		hint.textContent = L('显示供体/受体生育率、避孕套修正、骰点与判定结果；默认开启，仅在开启作弊时生效。', 'Shows donor/receiver fertility, condom modifier, rolls, and the result; enabled by default and only effective while cheats are enabled.');
 
 		contentCell.appendChild(label);
 		contentCell.appendChild(br);
@@ -634,7 +668,9 @@
 		var labels = root.querySelectorAll('.options-col-label');
 		var anchor = null;
 		for (var i = 0; i < labels.length; i++) {
-			if ((labels[i].textContent || '').trim() === 'Cheat Toggles') { anchor = labels[i]; break; }
+			var labelText = (labels[i].textContent || '').trim();
+			// ModI18N 会把原版选项标签翻译成中文，这里同时匹配中英文锚点。
+			if (labelText === 'Cheat Toggles' || labelText === '作弊开关') { anchor = labels[i]; break; }
 		}
 		if (!anchor) return;
 		var table = anchor.closest ? anchor.closest('table') : null;
