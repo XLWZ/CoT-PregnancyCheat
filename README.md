@@ -1,5 +1,7 @@
 # CoT 怀孕概率作弊（CoT Pregnancy Cheat）
 
+[![CI](https://github.com/XLWZ/CoT-PregnancyCheat/actions/workflows/ci.yml/badge.svg)](https://github.com/XLWZ/CoT-PregnancyCheat/actions/workflows/ci.yml)
+
 面向 **Course of Temptation**（SugarCube 2 + ModLoader）的小型作弊向 Mod。
 
 开启作弊（Options → Difficulty → **Enable Cheats**）后：
@@ -77,11 +79,33 @@
 ## 文件结构
 
 ```
+.github/workflows/ci.yml  # CI：运行单元测试并构建 Mod 压缩包
+.github/workflows/release.yml # CD：校验标签版本、测试、打包并发布 GitHub Release
 boot.json
 README.md
+package.json             # 测试依赖与 npm 脚本（不打包进 Mod）
+scripts/package.py       # 按 boot.json 文件列表生成 dist/CoT-PregnancyCheat-v<版本>.zip
 src/pregnancy-cheat.js    # Mod 主逻辑
 style/pregnancy-cheat.css # 样式
+test/                     # 开发期测试（不打包进 Mod）
 ```
+
+## 开发与 CI/CD
+
+本地运行测试与打包：
+
+```bash
+npm ci
+npm test
+npm run package   # 需要 python3；输出 dist/CoT-PregnancyCheat-v<版本>.zip
+```
+
+GitHub Actions 工作流（位于 `.github/workflows/`）：
+
+- **CI**（`ci.yml`）：推送到 `master`、提交 Pull Request 或手动触发时，在 Node 22/24 上运行单元测试，并按 `boot.json` 声明的文件列表构建 Mod 压缩包，作为构建产物上传。
+- **Release**（`release.yml`）：推送形如 `v1.1.1` 的标签（或手动指定标签）时，先运行测试，校验标签与 `boot.json` 中的 `version` 一致，再打包并创建 GitHub Release，附带 `CoT-PregnancyCheat-v<版本>.zip`。
+
+发布新版本时，先同步更新 `boot.json`（以及 `package.json`、`README.md` 中的版本号），提交后创建并推送标签，例如：`git tag v1.1.1 && git push origin v1.1.1`。
 
 ## 开发者接口
 

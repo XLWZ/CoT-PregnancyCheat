@@ -4,18 +4,19 @@
 
 ## 单元测试（jsdom）
 
-需要 Node.js 以及 jsdom、jQuery（3.x）。例如：
+需要 Node.js 22.22.2+ 或 24.15+（jsdom 31 的要求）以及 jsdom、jQuery（3.x）。
+
+在 Mod 项目根目录安装依赖并运行：
 
 ```bash
-mkdir -p .testdeps && cd .testdeps
-npm init -y
-npm install jsdom jquery@3.7.1
+npm ci
+npm test
 ```
 
-然后运行：
+也可以继续使用外部依赖目录（例如把依赖装在 `.testdeps` 中）：
 
 ```bash
-COT_TEST_DEPS=/path/to/node_modules node mods/CoT-PregnancyCheat/test/run-tests.mjs
+COT_TEST_DEPS=/path/to/node_modules node test/run-tests.mjs
 ```
 
 覆盖内容：原版判定随机数消耗一致性、判定框内容、开关/作弊门控、无需判定原因、

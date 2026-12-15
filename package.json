@@ -1,0 +1,16 @@
+{
+  "name": "cot-pregnancy-cheat",
+  "version": "1.1.1",
+  "private": true,
+  "description": "Course of Temptation pregnancy probability cheat mod",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node test/run-tests.mjs",
+    "package": "python3 scripts/package.py"
+  },
+  "devDependencies": {
+    "jquery": "3.7.1",
+    "jsdom": "31.2.0"
+  }
+}

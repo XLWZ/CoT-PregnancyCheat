@@ -5,8 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEPS = process.env.COT_TEST_DEPS || '/home/xlwz/Games/CoT/.agent-tmp/testdeps/node_modules';
-const require = createRequire(path.join(DEPS, 'noop.cjs'));
+const DEPS = process.env.COT_TEST_DEPS;
+const require = DEPS ? createRequire(path.join(DEPS, 'noop.cjs')) : createRequire(import.meta.url);
 const { JSDOM } = require('jsdom');
 const jqueryFactory = require('jquery');
 

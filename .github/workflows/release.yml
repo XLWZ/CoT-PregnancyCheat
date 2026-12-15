@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (must match boot.json version, e.g. v1.1.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Test, package and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install test dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Resolve and verify release tag
+        id: meta
+        env:
+          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="$REQUESTED_TAG"
+          case "$TAG" in
+            v*) ;;
+            *) echo "::error::Release tag must start with 'v': $TAG"; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          BOOT_VERSION="$(node -p "require('./boot.json').version")"
+          if [ "$VERSION" != "$BOOT_VERSION" ]; then
+            echo "::error::Tag $TAG does not match boot.json version (v$BOOT_VERSION)"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build distributable zip
+        run: python3 scripts/package.py --expect-version "${{ steps.meta.outputs.version }}"
+
+      - name: Show package contents
+        run: python3 -m zipfile -l "dist/CoT-PregnancyCheat-v${{ steps.meta.outputs.version }}.zip"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: CoT-PregnancyCheat-${{ steps.meta.outputs.tag }}
+          path: dist/CoT-PregnancyCheat-v${{ steps.meta.outputs.version }}.zip
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists"
+            exit 1
+          fi
+          gh release create "$TAG" \
+            "dist/CoT-PregnancyCheat-v${VERSION}.zip" \
+            --title "CoT-PregnancyCheat v${VERSION}" \
+            --generate-notes \
+            --verify-tag
