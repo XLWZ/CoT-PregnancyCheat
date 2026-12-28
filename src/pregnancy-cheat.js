@@ -1,5 +1,6 @@
 /*!
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-MITNC-1.1
+ * Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
  * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.3.0
  *
  * 为 Course of Temptation（SugarCube 2）提供以下功能：

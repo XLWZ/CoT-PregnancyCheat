@@ -102,7 +102,7 @@
 - v1.3.0：成人商店 Sticky Steve's 上架新避孕套「无感™避孕套」（主要指标与超薄避孕套相同，
   破套率 85%）；使用它时豁免「自然至上」倾向的自控惩罚，其他避孕套保持原版行为；
   补充 ModI18N 中文名称/描述（cn_name）与测试覆盖；怀孕判定框与动作菜单（戴上/借出）
-  也按当前语言显示避孕套名称（中文优先 cn_name，英文优先 name）。
+  也按当前语言显示避孕套名称（中文优先 cn_name，英文优先 name）；许可证改用 MITNC-1.1。
 - v1.2.0：实现双语界面：加载 ModI18N 时显示中文，否则显示英文；同时兼容
   ModI18N 翻译后的中文「作弊开关」选项标签。
 - v1.1.1：添加 MIT 许可证（LICENSE 随 Mod 压缩包分发）。
@@ -158,7 +158,7 @@ window.COTPregCheat.patchNaturePrevailsExemption() // 重新检查并修补 Enco
 
 ### 许可证
 
-本项目（Mod 的代码、样式、文档与压缩包）采用 **MIT License**，详见 [LICENSE](LICENSE)。
+本项目（Mod 的代码、样式、文档与压缩包）采用 **MIT + No Capture License (`MITNC-1.1`)**（`LicenseRef-MITNC-1.1`，源码可用许可证），详见 [LICENSE](LICENSE)。
 
 > 注意：本 Mod 不包含、也不授权《Course of Temptation》游戏本体及其素材；
 > 游戏本体版权归其原作者所有。`WhoIsHere` 等第三方 Mod 亦不属于本项目。
@@ -244,7 +244,7 @@ Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
 
 ### Changelog
 
-- v1.3.0: Added Zero-Feel™ Condoms to Sticky Steve's (main stats match Ultra Thin Condoms, 85% break rate); using one exempts the wearer from the Nature Prevails Composure penalty while other condoms keep the vanilla penalty; added localized names/descriptions via `cn_name` and test coverage; the pregnancy check box and encounter action menu (Wear / Offer to Lend) now display condom names in the current language (Chinese prefers `cn_name`, English prefers `name`).
+- v1.3.0: Added Zero-Feel™ Condoms to Sticky Steve's (main stats match Ultra Thin Condoms, 85% break rate); using one exempts the wearer from the Nature Prevails Composure penalty while other condoms keep the vanilla penalty; added localized names/descriptions via `cn_name` and test coverage; the pregnancy check box and encounter action menu (Wear / Offer to Lend) now display condom names in the current language (Chinese prefers `cn_name`, English prefers `name`); switched license to MITNC-1.1.
 - v1.2.0: Implemented a bilingual interface: Chinese when ModI18N is loaded, English otherwise; also supports the Chinese "作弊开关" option label produced by ModI18N.
 - v1.1.1: Added the MIT License (LICENSE is distributed with the mod archive).
 - v1.1.0: Added pregnancy chance display to the View Person (NPC info) panel.
@@ -298,7 +298,7 @@ window.COTPregCheat.patchNaturePrevailsExemption() // re-check and patch Encount
 
 ### License
 
-This project (the mod's code, styles, documentation, and archive) is licensed under the **MIT License**; see [LICENSE](LICENSE).
+This project (the mod's code, styles, documentation, and archive) is licensed under the **MIT + No Capture License (`MITNC-1.1`)** (`LicenseRef-MITNC-1.1`, source-available); see [LICENSE](LICENSE).
 
 > Note: This mod does not include or license the Course of Temptation game itself or its assets;
 > copyright in the game belongs to its original author. Third-party mods such as `WhoIsHere` are not part of this project.
