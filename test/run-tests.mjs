@@ -206,6 +206,9 @@ function makeWorld(opts = {}) {
 
 	const setup = {
 		kinkcontent_has(tag) { return opts.kink === false ? false : tag === 'pregnancy'; },
+		capitalize_each(string) {
+			return string.replace(/(^\w{1})|(\s+\w{1})/g, (letter) => letter.toUpperCase());
+		},
 		miscitems: {
 			'cheap condom': { price: 32, 'purchase quantity': 24, fertilityMultiplier: 0.075, breakRate: 0.04, pleasureMultiplier: 0.9 },
 			'premium condom': { price: 24, 'purchase quantity': 12, fertilityMultiplier: 0.05, breakRate: 0.02, pleasureMultiplier: 0.9 },
@@ -380,6 +383,16 @@ function findShopEntryItems(world, itemKey) {
 
 function countEntries(items, predicate) {
 	return items.filter(predicate).length;
+}
+
+// 复现原版 Person.do_act() 对避孕套动作名的解析循环：
+//   for (let itemname of Object.keys(setup.miscitems))
+//       if (actname.toLowerCase().match(itemname)) { pick_condom = itemname; break; }
+function resolveCondomFromActName(world, actname) {
+	for (const itemname of Object.keys(world.setup.miscitems)) {
+		if (actname.toLowerCase().match(itemname)) return itemname;
+	}
+	return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -895,6 +908,28 @@ async function main() {
 		zh.sandbox.window.COTPregCheat.ensureContent();
 		assert(zh.window.Person.prototype.act_name_for === wrapped, '重复 ensure 不重复包装 act_name_for');
 
+		// available_acts() 生成原始动作名 → act_name_for() 只改显示 → do_act() 仍拿原始动作名解析。
+		// 复现 ModI18N 译文 "戴上"/"借出" + capitalize_each(condom) 与原版解析循环。
+		const enCaps = en.setup.capitalize_each(ZERO_FEEL_KEY);
+		const enWearRaw = 'Wear ' + enCaps;
+		const enLendRaw = 'Offer to Lend ' + enCaps;
+		assert(enCaps === 'Zero-feel™ Condom' && enWearRaw === 'Wear Zero-feel™ Condom', '复现英文 available_acts 原始动作名');
+		assert(enPerson.act_name_for(enWearRaw, {}) === 'Wear Zero-Feel™ Condom', '英文按钮文案本地化');
+		assert(enPerson.act_name_for(enLendRaw, {}) === 'Offer to Lend Zero-Feel™ Condom', '英文借出按钮文案本地化');
+		assert(resolveCondomFromActName(en, enWearRaw) === ZERO_FEEL_KEY, '英文原始「Wear」动作名仍解析回 zero-feel™ condom');
+		assert(resolveCondomFromActName(en, enLendRaw) === ZERO_FEEL_KEY, '英文原始「Offer to Lend」动作名仍解析回 zero-feel™ condom');
+
+		const zhCaps = zh.setup.capitalize_each(ZERO_FEEL_KEY);
+		const zhWearRaw = '戴上' + zhCaps;
+		const zhLendRaw = '借出' + zhCaps;
+		assert(zhCaps === 'Zero-feel™ Condom' && zhWearRaw === '戴上Zero-feel™ Condom', '复现中文 available_acts 原始动作名');
+		assert(/Condom/.test(zhWearRaw), '中文原始动作名包含 Condom，满足 do_act 分支判定');
+		const zhWearDisplay = zhPerson.act_name_for(zhWearRaw, {});
+		assert(zhWearDisplay === '戴上无感™避孕套', '中文按钮文案本地化（戴上）');
+		assert(zhWearRaw === '戴上Zero-feel™ Condom', 'act_name_for 不修改原始动作名');
+		assert(zhWearRaw !== zhWearDisplay, '按钮显示文案与原始动作名分离');
+		assert(resolveCondomFromActName(zh, zhWearRaw) === ZERO_FEEL_KEY, '中文原始「戴上」动作名仍解析回 zero-feel™ condom');
+		assert(resolveCondomFromActName(zh, zhLendRaw) === ZERO_FEEL_KEY, '中文原始「借出」动作名仍解析回 zero-feel™ condom');
 	}
 
 	section('Sticky Steve 成人商店上架');
