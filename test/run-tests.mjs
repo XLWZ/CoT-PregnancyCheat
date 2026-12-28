@@ -185,6 +185,11 @@ function makeWorld(opts = {}) {
 		has(name) { return Object.prototype.hasOwnProperty.call(passages, name); }
 	} : undefined;
 
+	// 模拟游戏暴露的 Person 类；act_name_for() 只负责动作按钮的显示文本。
+	class PersonMock {
+		act_name_for(actname) { return actname; }
+	}
+
 	const calls = { initiate: 0, will: 0 };
 
 	const V = {
@@ -327,6 +332,8 @@ function makeWorld(opts = {}) {
 		window.Story = Story;
 		sandbox.Story = Story;
 	}
+	window.Person = PersonMock;
+	sandbox.Person = PersonMock;
 	sandbox.globalThis = sandbox;
 	vm.createContext(sandbox);
 	vm.runInContext(opts.modSource, sandbox, { filename: 'pregnancy-cheat.js' });
@@ -866,6 +873,27 @@ async function main() {
 			assert(world.setup.miscitems[ZERO_FEEL_KEY].cn_name === '无感™避孕套', 'ModI18N 检测（' + variant + '）下仍提供中文名');
 			assert(world.setup.miscitems[ZERO_FEEL_KEY].description.indexOf('无感™') !== -1, 'ModI18N 检测（' + variant + '）下使用中文描述');
 		}
+	}
+
+	section('动作菜单中的避孕套名称显示（act_name_for）');
+	{
+		const en = makeWorld({ modSource });
+		const enPerson = new en.window.Person();
+		assert(enPerson.act_name_for('Wear Zero-feel™ Condom') === 'Wear Zero-Feel™ Condom', '英文「Wear」按钮使用完整品牌名');
+		assert(enPerson.act_name_for('Offer to Lend Zero-feel™ Condom') === 'Offer to Lend Zero-Feel™ Condom', '英文「Offer to Lend」按钮使用完整品牌名');
+		assert(enPerson.act_name_for('Wear ultra thin condom') === 'Wear ultra thin condom', '英文不修改其他避孕套动作名');
+
+		const zh = makeWorld({ modSource, modI18N: true });
+		const zhPerson = new zh.window.Person();
+		assert(zhPerson.act_name_for('戴上Zero-feel™ Condom') === '戴上无感™避孕套', '中文「戴上」按钮显示 无感™避孕套');
+		assert(zhPerson.act_name_for('借出Zero-feel™ Condom') === '借出无感™避孕套', '中文「借出」按钮显示 无感™避孕套');
+		assert(zhPerson.act_name_for('戴上Ultra thin condom') === '戴上Ultra thin condom', '中文不修改其他避孕套动作名');
+		assert(zhPerson.act_name_for('Continue') === 'Continue', '不修改普通动作名');
+
+		const wrapped = zh.window.Person.prototype.act_name_for;
+		zh.sandbox.window.COTPregCheat.ensureContent();
+		zh.sandbox.window.COTPregCheat.ensureContent();
+		assert(zh.window.Person.prototype.act_name_for === wrapped, '重复 ensure 不重复包装 act_name_for');
 	}
 
 	section('Sticky Steve 成人商店上架');

@@ -935,11 +935,41 @@
 		var itemOk = safeCall(ensureZeroFeelCondom, false);
 		var shopOk = safeCall(ensureZeroFeelShopEntry, false);
 		var passageOk = safeCall(function () { return patchNaturePrevailsExemption(); }, false);
+		safeCall(installZeroFeelActLabelHook);
 		S.content.item = !!itemOk;
 		S.content.shop = !!shopOk;
 		S.content.passage = !!passageOk;
 		S.contentReady = !!(itemOk && shopOk && passageOk);
 		return S.contentReady;
+	}
+
+	// ModI18N 翻译后的 available_acts() 仍会把原始 key 拼进动作名
+	// （例如中文 "戴上Zero-feel™ Condom" / 英文 "Wear Zero-feel™ Condom"）。
+	// 这里只改写 act_name_for() 的显示文本（不改变动作名本身，避免影响 do_act 的解析），
+	// 让按钮在中文下显示为「戴上无感™避孕套」，英文下显示为 "Wear Zero-Feel™ Condom"。
+	function localizeZeroFeelActLabel(label) {
+		if (typeof label !== 'string' || label.toLowerCase().indexOf('zero-feel') === -1) return label;
+		var target = isChinese() ? ZERO_FEEL_CONDOM.zhName : ZERO_FEEL_CONDOM.enName;
+		var capitalized = ZERO_FEEL_CONDOM.key.replace(/(^\w{1})|(\s+\w{1})/g, function (letter) {
+			return letter.toUpperCase();
+		});
+		return label.split(capitalized).join(target).split(ZERO_FEEL_CONDOM.key).join(target);
+	}
+
+	function installZeroFeelActLabelHook() {
+		var PersonCtor = safeCall(function () {
+			return (typeof Person !== 'undefined') ? Person : window.Person;
+		}, null);
+		if (!PersonCtor || !PersonCtor.prototype || typeof PersonCtor.prototype.act_name_for !== 'function') return false;
+		var orig = PersonCtor.prototype.act_name_for;
+		if (orig.__cotPregCheatZeroFeelActLabel) return true;
+		var wrapped = function (actname, target) {
+			var label = orig.apply(this, arguments);
+			return localizeZeroFeelActLabel(label);
+		};
+		wrapped.__cotPregCheatZeroFeelActLabel = true;
+		PersonCtor.prototype.act_name_for = wrapped;
+		return true;
 	}
 
 	// 安装注入钩子：init 时、:storyready 时以及每次进入 EncounterActs 前都尝试

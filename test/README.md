@@ -24,7 +24,8 @@ COT_TEST_DEPS=/path/to/node_modules node test/run-tests.mjs
 未加载 ModI18N 时的英文默认界面与加载 ModI18N 时的中文界面；
 以及「无感™避孕套」的注册数值、中英文名称/描述、Sticky Steve 商店上架与幂等、
 `EncounterActs` 的「自然至上」自控惩罚豁免（英文原版与 ModI18N 中文文本、
-破套/未破套、其他避孕套保持原版惩罚、延迟覆盖后重新修补）和怀孕判定回归。
+破套/未破套、其他避孕套保持原版惩罚、延迟覆盖后重新修补）、动作菜单名称显示
+（act_name_for）和怀孕判定回归。
 
 ## 真实游戏集成验证
 
