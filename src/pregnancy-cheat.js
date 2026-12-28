@@ -8,13 +8,15 @@
  *      怀孕概率明细（周期/受孕率/供体生育率/双方单次内射概率/避孕状态/怀孕状态）；
  *   3. 在成人商店「Steve's Movie Center and Romantic Supermart」（Sticky Steve's）
  *      上架新避孕套「无感™避孕套」（zero-feel™ condom）：主要指标与超薄避孕套相同，
- *      但破套率极高（85%）；
+ *      但破套率极高（85%）；使用它时不受「自然至上」（Nature Prevails）倾向的自控惩罚；
  *   4. 在「选项 → 作弊」页提供开关（默认开启）：每次阴道内射后，
  *      在正文末尾显示本次怀孕判定的双方生育率、避孕套修正、骰点与结果。
  *
- * 除新增物品外，本 Mod 不改变原版任何判定概率：
+ * 除新增物品与「自然至上」豁免外，本 Mod 不改变原版任何判定概率：
  *   - 重写 setup.Pregnancy.will_become_pregnant 时完全复刻原版逻辑与随机数消耗顺序；
  *   - 若检测到该函数已被其他 Mod 改写，则改为代理调用，只读取结果、不再复刻判定。
+ *   - 对 EncounterActs 的修补只豁免「无感™避孕套」，其他避孕套保持原版惩罚；
+ *     修补在运行时基于当前 Passage 文本进行，兼容 ModI18N 汉化后的文本。
  *
  * 依赖：sugarcube-2-ModLoader。无其他 Mod 依赖。
  */
@@ -55,6 +57,7 @@
 	};
 	// 成人商店在 setup.Shops.db 中唯一的 key（地图节点 StickySteve 也指向这里）。
 	var ZERO_FEEL_SHOP_NAME = "Steve's Movie Center and Romantic Supermart";
+	var ENCOUNTER_ACTS_PASSAGE = 'EncounterActs';
 
 	if (window.__cotPregnancyCheatLoaded) return;
 	window.__cotPregnancyCheatLoaded = true;
@@ -62,7 +65,7 @@
 	var S = {
 		initialized: false,
 		wrapOk: false,
-		content: { item: false, shop: false },
+		content: { item: false, shop: false, passage: false },
 		contentReady: false,
 		contentHooked: false,
 		lastRoll: null,
@@ -756,6 +759,89 @@
 		return isChinese() ? ZERO_FEEL_CONDOM.zhCategory : ZERO_FEEL_CONDOM.enCategory;
 	}
 
+	function escapeRegExpString(s) {
+		return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	}
+
+	// 原版 EncounterActs 中唯一的避孕套自控惩罚条件：
+	//   <<if $pc.equals(_doer) and $pc.has_inclination("Nature Prevails")>>
+	// ModI18N 只翻译块内句子，不翻译该条件，因此中英文版都能匹配。
+	var NATURE_PREVAILS_IF_RE = /<<if\b(?=[^>]*\$pc\.equals\(\s*_doer\s*\))(?=[^>]*has_inclination\(\s*(["'])Nature Prevails\1\s*\))[^>]*>>/;
+	var ZERO_FEEL_EXEMPTION_RE = new RegExp(
+		'_doer\\.condom\\s*(?:isnot|!=|!==)\\s*["\']' +
+		escapeRegExpString(ZERO_FEEL_CONDOM.key) + '["\']'
+	);
+
+	// 给 EncounterActs 的「自然至上」条件追加无感™避孕套豁免。
+	// 只做一次（重复调用不会叠加），其余文本、破套提示和怀孕判定逻辑保持原样。
+	function patchEncounterActsSource(text) {
+		if (typeof text !== 'string') return text;
+		if (ZERO_FEEL_EXEMPTION_RE.test(text)) return text;
+		if (!NATURE_PREVAILS_IF_RE.test(text)) return text;
+		return text.replace(NATURE_PREVAILS_IF_RE, function (match) {
+			return match.slice(0, -2) + ' and (_doer.condom isnot "' + ZERO_FEEL_CONDOM.key + '")>>';
+		});
+	}
+
+	function findStory() {
+		var story = safeCall(function () { return (typeof Story !== 'undefined') ? Story : undefined; }, undefined);
+		if (!story || typeof story.get !== 'function') {
+			story = safeCall(function () { return window.Story; }, undefined);
+		}
+		return (story && typeof story.get === 'function') ? story : null;
+	}
+
+	function readPassageText(passage) {
+		if (!passage) return null;
+		var el = passage.element;
+		if (el && typeof el.textContent === 'string') return el.textContent;
+		// 兜底：测试桩等实现可能把正文放在可读的 text 属性上。
+		// 注意 SugarCube 2 的 Passage.text 是只读 getter，实际内容来自 element.textContent。
+		if (typeof passage.text === 'string') return passage.text;
+		return null;
+	}
+
+	function writePassageText(passage, text) {
+		if (!passage) return false;
+		var el = passage.element;
+		if (el) {
+			try {
+				el.textContent = text;
+				return true;
+			} catch (e) {
+				logError(e);
+			}
+		}
+		// 不能直接赋值 passage.text（SugarCube 2 中它是只读 getter，严格模式下会抛错）；
+		// 仅当 text 是可写数据属性时兜底（例如测试桩）。
+		try {
+			var desc = Object.getOwnPropertyDescriptor(passage, 'text');
+			if (desc && desc.writable) {
+				passage.text = text;
+				return true;
+			}
+		} catch (ignore) {}
+		return false;
+	}
+
+	function patchNaturePrevailsExemption(passage) {
+		var target = passage;
+		if (!target) {
+			var story = findStory();
+			if (!story) return false;
+			target = safeCall(function () { return story.get(ENCOUNTER_ACTS_PASSAGE); }, null);
+			if (!target) return false;
+		}
+		var text = readPassageText(target);
+		if (typeof text !== 'string') return false;
+		var patched = patchEncounterActsSource(text);
+		if (patched === text) {
+			// 已经修补过，或 Passage 结构/条件已变化而没有可修补的目标。
+			return ZERO_FEEL_EXEMPTION_RE.test(text) && NATURE_PREVAILS_IF_RE.test(text);
+		}
+		return writePassageText(target, patched);
+	}
+
 	// 注册新避孕套到 setup.miscitems（幂等）。
 	// 主要指标与 "ultra thin condom" 一致，仅 breakRate 改为极高概率。
 	function ensureZeroFeelCondom() {
@@ -848,14 +934,16 @@
 	function ensureZeroFeelContent() {
 		var itemOk = safeCall(ensureZeroFeelCondom, false);
 		var shopOk = safeCall(ensureZeroFeelShopEntry, false);
+		var passageOk = safeCall(function () { return patchNaturePrevailsExemption(); }, false);
 		S.content.item = !!itemOk;
 		S.content.shop = !!shopOk;
-		S.contentReady = !!(itemOk && shopOk);
+		S.content.passage = !!passageOk;
+		S.contentReady = !!(itemOk && shopOk && passageOk);
 		return S.contentReady;
 	}
 
-	// 安装注入钩子：init 时、:storyready 时以及进入新 passage 前都尝试完成注册，
-	// 以兼容物品/商店数据晚于本脚本就绪的情况。
+	// 安装注入钩子：init 时、:storyready 时以及每次进入 EncounterActs 前都尝试
+	// 完成注册/修补，以兼容 ModI18N 替换 passage 或脚本加载时机不同。
 	function installContentHooks() {
 		if (S.contentHooked) return;
 		var jq = window.jQuery;
@@ -864,9 +952,17 @@
 		jq(document).on(':storyready', function () {
 			safeCall(ensureZeroFeelContent);
 		});
-		jq(document).on(':passageinit', function () {
+		jq(document).on(':passageinit', function (ev) {
 			safeCall(function () {
+				var p = ev && ev.passage;
+				if (p && p.title === ENCOUNTER_ACTS_PASSAGE) patchNaturePrevailsExemption(p);
 				if (!S.content.item || !S.content.shop) ensureZeroFeelContent();
+			});
+		});
+		jq(document).on(':passagestart', function (ev) {
+			safeCall(function () {
+				var p = ev && ev.passage;
+				if (p && p.title === ENCOUNTER_ACTS_PASSAGE) patchNaturePrevailsExemption(p);
 			});
 		});
 	}
@@ -919,6 +1015,9 @@
 		wrapPregnancy: function () { return safeCall(wrapPregnancy, false); },
 		zeroFeelCondomKey: ZERO_FEEL_CONDOM.key,
 		ensureContent: function () { return safeCall(ensureZeroFeelContent, false); },
+		patchNaturePrevailsExemption: function (passage) {
+			return safeCall(function () { return patchNaturePrevailsExemption(passage); }, false);
+		},
 		init: function () { return safeCall(init, false); }
 	};
 
