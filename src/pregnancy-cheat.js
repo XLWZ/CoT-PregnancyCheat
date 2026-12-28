@@ -2,14 +2,17 @@
  * SPDX-License-Identifier: MIT
  * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.2.0
  *
- * 为 Course of Temptation（SugarCube 2）提供两个作弊相关功能：
+ * 为 Course of Temptation（SugarCube 2）提供以下功能：
  *   1. 开启作弊时，在「人物面板」（Character 对话框）显示主角的怀孕概率明细；
  *   2. 开启作弊时，在「NPC 人物信息面板」（View Person 对话框）显示该 NPC 的
  *      怀孕概率明细（周期/受孕率/供体生育率/双方单次内射概率/避孕状态/怀孕状态）；
- *   3. 在「选项 → 作弊」页提供开关（默认开启）：每次阴道内射后，
+ *   3. 在成人商店「Steve's Movie Center and Romantic Supermart」（Sticky Steve's）
+ *      上架新避孕套「无感™避孕套」（zero-feel™ condom）：主要指标与超薄避孕套相同，
+ *      但破套率极高（85%）；
+ *   4. 在「选项 → 作弊」页提供开关（默认开启）：每次阴道内射后，
  *      在正文末尾显示本次怀孕判定的双方生育率、避孕套修正、骰点与结果。
  *
- * 本 Mod 只做「显示」，不改变原版任何判定概率：
+ * 除新增物品外，本 Mod 不改变原版任何判定概率：
  *   - 重写 setup.Pregnancy.will_become_pregnant 时完全复刻原版逻辑与随机数消耗顺序；
  *   - 若检测到该函数已被其他 Mod 改写，则改为代理调用，只读取结果、不再复刻判定。
  *
@@ -30,12 +33,38 @@
 	var LOG_PREFIX = '[CoT PregnancyCheat]';
 	var DEFAULT_SHOW_ROLL = true; // 作弊选项中该显示开关的默认值（未设置时）
 
+	// 新避孕套「无感™避孕套」。key 必须包含 "condom"：原版 condom_types()、
+	// has_condom()、total_condoms() 都靠 Object.keys(setup.miscitems).filter(
+	// item => item.match("condom")) 识别避孕套。key 中保留 ™ 是为了让英文原版
+	// 直接显示 key 的按钮/旁白也带有品牌标识；中文界面由 cn_name 提供名称。
+	var ZERO_FEEL_CONDOM = {
+		key: 'zero-feel™ condom',
+		enName: 'Zero-Feel™ Condom',
+		zhName: '无感™避孕套',
+		enShopLabel: 'Zero-Feel™ Condoms',
+		zhShopLabel: '无感™避孕套',
+		enCategory: 'Condoms',
+		zhCategory: '避孕套',
+		price: 28,
+		quantity: 10,
+		breakRate: 0.85,
+		fertilityMultiplier: 0.05,
+		pleasureMultiplier: 0.95,
+		enDescription: "Ultra-thin 'Zero-Feel™' condoms promise a barely-there sensation — and deliver, along with an 85% chance of tearing at the worst possible moment. Even Nature Prevails purists don't seem to mind wearing one.",
+		zhDescription: '主打「无感™」体验的超薄避孕套，触感几乎为零。代价是破裂率高达 85%，总在最要命的时候掉链子。不过，就连「自然至上」的信徒戴上它也不会感到愧疚。'
+	};
+	// 成人商店在 setup.Shops.db 中唯一的 key（地图节点 StickySteve 也指向这里）。
+	var ZERO_FEEL_SHOP_NAME = "Steve's Movie Center and Romantic Supermart";
+
 	if (window.__cotPregnancyCheatLoaded) return;
 	window.__cotPregnancyCheatLoaded = true;
 
 	var S = {
 		initialized: false,
 		wrapOk: false,
+		content: { item: false, shop: false },
+		contentReady: false,
+		contentHooked: false,
 		lastRoll: null,
 		pending: [],
 		scanTimer: 0,
@@ -712,6 +741,137 @@
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* 新避孕套：无感™避孕套 / Zero-Feel™ condom                           */
+	/* ------------------------------------------------------------------ */
+
+	function zeroFeelDescription() {
+		return isChinese() ? ZERO_FEEL_CONDOM.zhDescription : ZERO_FEEL_CONDOM.enDescription;
+	}
+
+	function zeroFeelShopLabel() {
+		return isChinese() ? ZERO_FEEL_CONDOM.zhShopLabel : ZERO_FEEL_CONDOM.enShopLabel;
+	}
+
+	function zeroFeelCategoryLabel() {
+		return isChinese() ? ZERO_FEEL_CONDOM.zhCategory : ZERO_FEEL_CONDOM.enCategory;
+	}
+
+	// 注册新避孕套到 setup.miscitems（幂等）。
+	// 主要指标与 "ultra thin condom" 一致，仅 breakRate 改为极高概率。
+	function ensureZeroFeelCondom() {
+		var items = safeCall(function () {
+			return (typeof setup !== 'undefined' && setup) ? setup.miscitems : null;
+		}, null);
+		if (!items || typeof items !== 'object') return false;
+		var item = items[ZERO_FEEL_CONDOM.key];
+		if (!item || typeof item !== 'object') {
+			item = {};
+			items[ZERO_FEEL_CONDOM.key] = item;
+		}
+		item.price = ZERO_FEEL_CONDOM.price;
+		item['purchase quantity'] = ZERO_FEEL_CONDOM.quantity;
+		item.fertilityMultiplier = ZERO_FEEL_CONDOM.fertilityMultiplier;
+		item.pleasureMultiplier = ZERO_FEEL_CONDOM.pleasureMultiplier;
+		item.breakRate = ZERO_FEEL_CONDOM.breakRate;
+		item.name = ZERO_FEEL_CONDOM.enName;
+		// ModI18N 汉化后的 EncounterRound / EncounterActs 会用 cn_name 显示中文名。
+		item.cn_name = ZERO_FEEL_CONDOM.zhName;
+		item.description = zeroFeelDescription();
+		return true;
+	}
+
+	function isCategoryEntry(entry) {
+		return !!(entry && typeof entry === 'object' && !entry.type);
+	}
+
+	function findZeroFeelCategoryIndex(items) {
+		for (var i = 0; i < items.length; i++) {
+			var entry = items[i];
+			if (isCategoryEntry(entry) &&
+				(entry.label === ZERO_FEEL_CONDOM.enCategory || entry.label === ZERO_FEEL_CONDOM.zhCategory)) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	// 在 Sticky Steve's 成人商店上架无感™避孕套（幂等）。
+	function ensureZeroFeelShopEntry() {
+		var shop = safeCall(function () {
+			if (typeof setup === 'undefined' || !setup || !setup.Shops || !setup.Shops.db) return null;
+			return setup.Shops.db[ZERO_FEEL_SHOP_NAME];
+		}, null);
+		if (!shop || !Array.isArray(shop.items)) return false;
+		var items = shop.items;
+		var label = zeroFeelShopLabel();
+		var category = zeroFeelCategoryLabel();
+		var idx = -1;
+		for (var i = 0; i < items.length; i++) {
+			if (items[i] && typeof items[i] === 'object' && items[i].item === ZERO_FEEL_CONDOM.key) {
+				idx = i;
+				break;
+			}
+		}
+		if (idx !== -1) {
+			// 已上架：只同步标签（便于语言检测变化后重新调用），不重复插入。
+			items[idx].label = label;
+			if (!items[idx].type) items[idx].type = 'misc';
+			var before = idx > 0 ? items[idx - 1] : null;
+			if (isCategoryEntry(before) &&
+				(before.label === ZERO_FEEL_CONDOM.enCategory || before.label === ZERO_FEEL_CONDOM.zhCategory)) {
+				before.label = category;
+			} else if (findZeroFeelCategoryIndex(items) === -1) {
+				items.splice(idx, 0, { label: category });
+			}
+			return true;
+		}
+		var entry = { label: label, type: 'misc', item: ZERO_FEEL_CONDOM.key };
+		var catIndex = findZeroFeelCategoryIndex(items);
+		if (catIndex !== -1) {
+			// 已有 Condoms 分类（例如其他 Mod 添加）：并入该分类末尾。
+			items[catIndex].label = category;
+			var insertAt = items.length;
+			for (var j = catIndex + 1; j < items.length; j++) {
+				if (isCategoryEntry(items[j])) {
+					insertAt = j;
+					break;
+				}
+			}
+			items.splice(insertAt, 0, entry);
+		} else {
+			items.push({ label: category });
+			items.push(entry);
+		}
+		return true;
+	}
+
+	function ensureZeroFeelContent() {
+		var itemOk = safeCall(ensureZeroFeelCondom, false);
+		var shopOk = safeCall(ensureZeroFeelShopEntry, false);
+		S.content.item = !!itemOk;
+		S.content.shop = !!shopOk;
+		S.contentReady = !!(itemOk && shopOk);
+		return S.contentReady;
+	}
+
+	// 安装注入钩子：init 时、:storyready 时以及进入新 passage 前都尝试完成注册，
+	// 以兼容物品/商店数据晚于本脚本就绪的情况。
+	function installContentHooks() {
+		if (S.contentHooked) return;
+		var jq = window.jQuery;
+		if (!jq) return;
+		S.contentHooked = true;
+		jq(document).on(':storyready', function () {
+			safeCall(ensureZeroFeelContent);
+		});
+		jq(document).on(':passageinit', function () {
+			safeCall(function () {
+				if (!S.content.item || !S.content.shop) ensureZeroFeelContent();
+			});
+		});
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* 初始化与事件                                                        */
 	/* ------------------------------------------------------------------ */
 
@@ -739,6 +899,8 @@
 		S.initialized = true;
 		S.wrapOk = wrapPregnancy();
 		installObserver();
+		safeCall(installContentHooks);
+		safeCall(ensureZeroFeelContent);
 		safeCall(scan);
 		return true;
 	}
@@ -755,11 +917,19 @@
 		injectPanel: function (root) { safeCall(function () { injectPanel(root); }); },
 		injectCheatToggle: function (root) { safeCall(function () { injectCheatToggle(root); }); },
 		wrapPregnancy: function () { return safeCall(wrapPregnancy, false); },
+		zeroFeelCondomKey: ZERO_FEEL_CONDOM.key,
+		ensureContent: function () { return safeCall(ensureZeroFeelContent, false); },
 		init: function () { return safeCall(init, false); }
 	};
 
 	try {
 		installPassageHook();
+	} catch (e) {
+		logError(e);
+	}
+
+	try {
+		installContentHooks();
 	} catch (e) {
 		logError(e);
 	}
@@ -774,6 +944,7 @@
 			}
 			setTimeout(function () {
 				try { init(); } catch (e) { logError(e); }
+				safeCall(installContentHooks);
 			}, 0);
 			installObserver();
 		}
