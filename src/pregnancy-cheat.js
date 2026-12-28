@@ -1,17 +1,23 @@
 /*!
- * SPDX-License-Identifier: MIT
- * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.2.0
+ * SPDX-License-Identifier: LicenseRef-MITNC-1.1
+ * Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+ * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.3.0
  *
- * 为 Course of Temptation（SugarCube 2）提供两个作弊相关功能：
+ * 为 Course of Temptation（SugarCube 2）提供以下功能：
  *   1. 开启作弊时，在「人物面板」（Character 对话框）显示主角的怀孕概率明细；
  *   2. 开启作弊时，在「NPC 人物信息面板」（View Person 对话框）显示该 NPC 的
  *      怀孕概率明细（周期/受孕率/供体生育率/双方单次内射概率/避孕状态/怀孕状态）；
- *   3. 在「选项 → 作弊」页提供开关（默认开启）：每次阴道内射后，
+ *   3. 在成人商店「Steve's Movie Center and Romantic Supermart」（Sticky Steve's）
+ *      上架新避孕套「无感™避孕套」（zero-feel™ condom）：主要指标与超薄避孕套相同，
+ *      但破套率极高（85%）；使用它时不受「自然至上」（Nature Prevails）倾向的自控惩罚；
+ *   4. 在「选项 → 作弊」页提供开关（默认开启）：每次阴道内射后，
  *      在正文末尾显示本次怀孕判定的双方生育率、避孕套修正、骰点与结果。
  *
- * 本 Mod 只做「显示」，不改变原版任何判定概率：
+ * 除新增物品与「自然至上」豁免外，本 Mod 不改变原版任何判定概率：
  *   - 重写 setup.Pregnancy.will_become_pregnant 时完全复刻原版逻辑与随机数消耗顺序；
  *   - 若检测到该函数已被其他 Mod 改写，则改为代理调用，只读取结果、不再复刻判定。
+ *   - 对 EncounterActs 的修补只豁免「无感™避孕套」，其他避孕套保持原版惩罚；
+ *     修补在运行时基于当前 Passage 文本进行，兼容 ModI18N 汉化后的文本。
  *
  * 依赖：sugarcube-2-ModLoader。无其他 Mod 依赖。
  */
@@ -26,9 +32,33 @@
 ;(function () {
 	'use strict';
 
-	var MOD_VERSION = '1.2.0';
+	var MOD_VERSION = '1.3.0';
 	var LOG_PREFIX = '[CoT PregnancyCheat]';
 	var DEFAULT_SHOW_ROLL = true; // 作弊选项中该显示开关的默认值（未设置时）
+
+	// 新避孕套「无感™避孕套」。key 必须包含 "condom"：原版 condom_types()、
+	// has_condom()、total_condoms() 都靠 Object.keys(setup.miscitems).filter(
+	// item => item.match("condom")) 识别避孕套。key 中保留 ™ 是为了让英文原版
+	// 直接显示 key 的按钮/旁白也带有品牌标识；中文界面由 cn_name 提供名称。
+	var ZERO_FEEL_CONDOM = {
+		key: 'zero-feel™ condom',
+		enName: 'Zero-Feel™ Condom',
+		zhName: '无感™避孕套',
+		enShopLabel: 'Zero-Feel™ Condoms',
+		zhShopLabel: '无感™避孕套',
+		enCategory: 'Condoms',
+		zhCategory: '避孕套',
+		price: 28,
+		quantity: 10,
+		breakRate: 0.85,
+		fertilityMultiplier: 0.05,
+		pleasureMultiplier: 0.95,
+		enDescription: "Ultra-thin 'Zero-Feel™' condoms promise a barely-there sensation — and deliver, along with an 85% chance of tearing at the worst possible moment. Even Nature Prevails purists don't seem to mind wearing one.",
+		zhDescription: '主打「无感™」体验的超薄避孕套，触感几乎为零。代价是破裂率高达 85%，总在最要命的时候掉链子。不过，就连「自然至上」的信徒戴上它也不会感到愧疚。'
+	};
+	// 成人商店在 setup.Shops.db 中唯一的 key（地图节点 StickySteve 也指向这里）。
+	var ZERO_FEEL_SHOP_NAME = "Steve's Movie Center and Romantic Supermart";
+	var ENCOUNTER_ACTS_PASSAGE = 'EncounterActs';
 
 	if (window.__cotPregnancyCheatLoaded) return;
 	window.__cotPregnancyCheatLoaded = true;
@@ -36,6 +66,9 @@
 	var S = {
 		initialized: false,
 		wrapOk: false,
+		content: { item: false, shop: false, passage: false },
+		contentReady: false,
+		contentHooked: false,
 		lastRoll: null,
 		pending: [],
 		scanTimer: 0,
@@ -558,6 +591,24 @@
 	/* 判定结果显示                                                        */
 	/* ------------------------------------------------------------------ */
 
+	// 判定框中显示的避孕套名称：中文优先 cn_name，英文优先 name；
+	// 新避孕套在字段缺失时回退到品牌名，其余情况回退到原始 key（保持旧测试/旧数据兼容）。
+	function condomDisplayName(condomKey) {
+		if (condomKey == null) return L('避孕套', 'condom');
+		var key = String(condomKey);
+		var item = safeCall(function () {
+			return (typeof setup !== 'undefined' && setup && setup.miscitems) ? setup.miscitems[key] : null;
+		}, null);
+		if (isChinese()) {
+			if (item && item.cn_name) return String(item.cn_name);
+			if (key === ZERO_FEEL_CONDOM.key) return ZERO_FEEL_CONDOM.zhName;
+			return key;
+		}
+		if (item && item.name) return String(item.name);
+		if (key === ZERO_FEEL_CONDOM.key) return ZERO_FEEL_CONDOM.enName;
+		return key;
+	}
+
 	function buildRollEntryHtml(info) {
 		var html = '<div class="cot-pregcheat-roll-entry">';
 		html += '<div class="cot-pregcheat-roll-line">' + L('供体：', 'Donor: ') + '<b>' + esc(info.donorName) + '</b> · ' + L('受体：', 'Receiver: ') + '<b>' + esc(info.receiverName) + '</b></div>';
@@ -579,7 +630,7 @@
 
 		var condomNote = '';
 		if (info.condomMultiplier != null) {
-			condomNote = L('（', ' (') + esc(info.condomItem || L('避孕套', 'condom')) + ' ×' + info.condomMultiplier + L('）', ')');
+			condomNote = L('（', ' (') + esc(condomDisplayName(info.condomItem || L('避孕套', 'condom'))) + ' ×' + info.condomMultiplier + L('）', ')');
 		}
 		html += '<div class="cot-pregcheat-roll-line">' + L('供体生育率：<b>', 'Donor fertility: <b>') + fmtPct(info.donorFEffective) + '</b>' + condomNote +
 			L(' · 受体受孕率：<b>', ' · Receiver conception chance: <b>') + fmtPct(info.receiverF) + '</b></div>';
@@ -712,6 +763,260 @@
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* 新避孕套：无感™避孕套 / Zero-Feel™ condom                           */
+	/* ------------------------------------------------------------------ */
+
+	function zeroFeelDescription() {
+		return isChinese() ? ZERO_FEEL_CONDOM.zhDescription : ZERO_FEEL_CONDOM.enDescription;
+	}
+
+	function zeroFeelShopLabel() {
+		return isChinese() ? ZERO_FEEL_CONDOM.zhShopLabel : ZERO_FEEL_CONDOM.enShopLabel;
+	}
+
+	function zeroFeelCategoryLabel() {
+		return isChinese() ? ZERO_FEEL_CONDOM.zhCategory : ZERO_FEEL_CONDOM.enCategory;
+	}
+
+	function escapeRegExpString(s) {
+		return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	}
+
+	// 原版 EncounterActs 中唯一的避孕套自控惩罚条件：
+	//   <<if $pc.equals(_doer) and $pc.has_inclination("Nature Prevails")>>
+	// ModI18N 只翻译块内句子，不翻译该条件，因此中英文版都能匹配。
+	var NATURE_PREVAILS_IF_RE = /<<if\b(?=[^>]*\$pc\.equals\(\s*_doer\s*\))(?=[^>]*has_inclination\(\s*(["'])Nature Prevails\1\s*\))[^>]*>>/;
+	var ZERO_FEEL_EXEMPTION_RE = new RegExp(
+		'_doer\\.condom\\s*(?:isnot|!=|!==)\\s*["\']' +
+		escapeRegExpString(ZERO_FEEL_CONDOM.key) + '["\']'
+	);
+
+	// 给 EncounterActs 的「自然至上」条件追加无感™避孕套豁免。
+	// 只做一次（重复调用不会叠加），其余文本、破套提示和怀孕判定逻辑保持原样。
+	function patchEncounterActsSource(text) {
+		if (typeof text !== 'string') return text;
+		if (ZERO_FEEL_EXEMPTION_RE.test(text)) return text;
+		if (!NATURE_PREVAILS_IF_RE.test(text)) return text;
+		return text.replace(NATURE_PREVAILS_IF_RE, function (match) {
+			return match.slice(0, -2) + ' and (_doer.condom isnot "' + ZERO_FEEL_CONDOM.key + '")>>';
+		});
+	}
+
+	function findStory() {
+		var story = safeCall(function () { return (typeof Story !== 'undefined') ? Story : undefined; }, undefined);
+		if (!story || typeof story.get !== 'function') {
+			story = safeCall(function () { return window.Story; }, undefined);
+		}
+		return (story && typeof story.get === 'function') ? story : null;
+	}
+
+	function readPassageText(passage) {
+		if (!passage) return null;
+		var el = passage.element;
+		if (el && typeof el.textContent === 'string') return el.textContent;
+		// 兜底：测试桩等实现可能把正文放在可读的 text 属性上。
+		// 注意 SugarCube 2 的 Passage.text 是只读 getter，实际内容来自 element.textContent。
+		if (typeof passage.text === 'string') return passage.text;
+		return null;
+	}
+
+	function writePassageText(passage, text) {
+		if (!passage) return false;
+		var el = passage.element;
+		if (el) {
+			try {
+				el.textContent = text;
+				return true;
+			} catch (e) {
+				logError(e);
+			}
+		}
+		// 不能直接赋值 passage.text（SugarCube 2 中它是只读 getter，严格模式下会抛错）；
+		// 仅当 text 是可写数据属性时兜底（例如测试桩）。
+		try {
+			var desc = Object.getOwnPropertyDescriptor(passage, 'text');
+			if (desc && desc.writable) {
+				passage.text = text;
+				return true;
+			}
+		} catch (ignore) {}
+		return false;
+	}
+
+	function patchNaturePrevailsExemption(passage) {
+		var target = passage;
+		if (!target) {
+			var story = findStory();
+			if (!story) return false;
+			target = safeCall(function () { return story.get(ENCOUNTER_ACTS_PASSAGE); }, null);
+			if (!target) return false;
+		}
+		var text = readPassageText(target);
+		if (typeof text !== 'string') return false;
+		var patched = patchEncounterActsSource(text);
+		if (patched === text) {
+			// 已经修补过，或 Passage 结构/条件已变化而没有可修补的目标。
+			return ZERO_FEEL_EXEMPTION_RE.test(text) && NATURE_PREVAILS_IF_RE.test(text);
+		}
+		return writePassageText(target, patched);
+	}
+
+	// 注册新避孕套到 setup.miscitems（幂等）。
+	// 主要指标与 "ultra thin condom" 一致，仅 breakRate 改为极高概率。
+	function ensureZeroFeelCondom() {
+		var items = safeCall(function () {
+			return (typeof setup !== 'undefined' && setup) ? setup.miscitems : null;
+		}, null);
+		if (!items || typeof items !== 'object') return false;
+		var item = items[ZERO_FEEL_CONDOM.key];
+		if (!item || typeof item !== 'object') {
+			item = {};
+			items[ZERO_FEEL_CONDOM.key] = item;
+		}
+		item.price = ZERO_FEEL_CONDOM.price;
+		item['purchase quantity'] = ZERO_FEEL_CONDOM.quantity;
+		item.fertilityMultiplier = ZERO_FEEL_CONDOM.fertilityMultiplier;
+		item.pleasureMultiplier = ZERO_FEEL_CONDOM.pleasureMultiplier;
+		item.breakRate = ZERO_FEEL_CONDOM.breakRate;
+		item.name = ZERO_FEEL_CONDOM.enName;
+		// ModI18N 汉化后的 EncounterRound / EncounterActs 会用 cn_name 显示中文名。
+		item.cn_name = ZERO_FEEL_CONDOM.zhName;
+		item.description = zeroFeelDescription();
+		return true;
+	}
+
+	function isCategoryEntry(entry) {
+		return !!(entry && typeof entry === 'object' && !entry.type);
+	}
+
+	function findZeroFeelCategoryIndex(items) {
+		for (var i = 0; i < items.length; i++) {
+			var entry = items[i];
+			if (isCategoryEntry(entry) &&
+				(entry.label === ZERO_FEEL_CONDOM.enCategory || entry.label === ZERO_FEEL_CONDOM.zhCategory)) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	// 在 Sticky Steve's 成人商店上架无感™避孕套（幂等）。
+	function ensureZeroFeelShopEntry() {
+		var shop = safeCall(function () {
+			if (typeof setup === 'undefined' || !setup || !setup.Shops || !setup.Shops.db) return null;
+			return setup.Shops.db[ZERO_FEEL_SHOP_NAME];
+		}, null);
+		if (!shop || !Array.isArray(shop.items)) return false;
+		var items = shop.items;
+		var label = zeroFeelShopLabel();
+		var category = zeroFeelCategoryLabel();
+		var idx = -1;
+		for (var i = 0; i < items.length; i++) {
+			if (items[i] && typeof items[i] === 'object' && items[i].item === ZERO_FEEL_CONDOM.key) {
+				idx = i;
+				break;
+			}
+		}
+		if (idx !== -1) {
+			// 已上架：只同步标签（便于语言检测变化后重新调用），不重复插入。
+			items[idx].label = label;
+			if (!items[idx].type) items[idx].type = 'misc';
+			var before = idx > 0 ? items[idx - 1] : null;
+			if (isCategoryEntry(before) &&
+				(before.label === ZERO_FEEL_CONDOM.enCategory || before.label === ZERO_FEEL_CONDOM.zhCategory)) {
+				before.label = category;
+			} else if (findZeroFeelCategoryIndex(items) === -1) {
+				items.splice(idx, 0, { label: category });
+			}
+			return true;
+		}
+		var entry = { label: label, type: 'misc', item: ZERO_FEEL_CONDOM.key };
+		var catIndex = findZeroFeelCategoryIndex(items);
+		if (catIndex !== -1) {
+			// 已有 Condoms 分类（例如其他 Mod 添加）：并入该分类末尾。
+			items[catIndex].label = category;
+			var insertAt = items.length;
+			for (var j = catIndex + 1; j < items.length; j++) {
+				if (isCategoryEntry(items[j])) {
+					insertAt = j;
+					break;
+				}
+			}
+			items.splice(insertAt, 0, entry);
+		} else {
+			items.push({ label: category });
+			items.push(entry);
+		}
+		return true;
+	}
+
+	function ensureZeroFeelContent() {
+		var itemOk = safeCall(ensureZeroFeelCondom, false);
+		var shopOk = safeCall(ensureZeroFeelShopEntry, false);
+		var passageOk = safeCall(function () { return patchNaturePrevailsExemption(); }, false);
+		safeCall(installZeroFeelActLabelHook);
+		S.content.item = !!itemOk;
+		S.content.shop = !!shopOk;
+		S.content.passage = !!passageOk;
+		S.contentReady = !!(itemOk && shopOk && passageOk);
+		return S.contentReady;
+	}
+
+	// ModI18N 翻译后的 available_acts() 仍会把原始 key 拼进动作名
+	// （例如中文 "戴上Zero-feel™ Condom" / 英文 "Wear Zero-feel™ Condom"）。
+	// 这里只改写 act_name_for() 的显示文本（不改变动作名本身，避免影响 do_act 的解析），
+	// 让按钮在中文下显示为「戴上无感™避孕套」，英文下显示为 "Wear Zero-Feel™ Condom"。
+	function localizeZeroFeelActLabel(label) {
+		if (typeof label !== 'string' || label.toLowerCase().indexOf('zero-feel') === -1) return label;
+		var target = isChinese() ? ZERO_FEEL_CONDOM.zhName : ZERO_FEEL_CONDOM.enName;
+		var capitalized = ZERO_FEEL_CONDOM.key.replace(/(^\w{1})|(\s+\w{1})/g, function (letter) {
+			return letter.toUpperCase();
+		});
+		return label.split(capitalized).join(target).split(ZERO_FEEL_CONDOM.key).join(target);
+	}
+
+	function installZeroFeelActLabelHook() {
+		var PersonCtor = safeCall(function () {
+			return (typeof Person !== 'undefined') ? Person : window.Person;
+		}, null);
+		if (!PersonCtor || !PersonCtor.prototype || typeof PersonCtor.prototype.act_name_for !== 'function') return false;
+		var orig = PersonCtor.prototype.act_name_for;
+		if (orig.__cotPregCheatZeroFeelActLabel) return true;
+		var wrapped = function (actname, target) {
+			var label = orig.apply(this, arguments);
+			return localizeZeroFeelActLabel(label);
+		};
+		wrapped.__cotPregCheatZeroFeelActLabel = true;
+		PersonCtor.prototype.act_name_for = wrapped;
+		return true;
+	}
+
+	// 安装注入钩子：init 时、:storyready 时以及每次进入 EncounterActs 前都尝试
+	// 完成注册/修补，以兼容 ModI18N 替换 passage 或脚本加载时机不同。
+	function installContentHooks() {
+		if (S.contentHooked) return;
+		var jq = window.jQuery;
+		if (!jq) return;
+		S.contentHooked = true;
+		jq(document).on(':storyready', function () {
+			safeCall(ensureZeroFeelContent);
+		});
+		jq(document).on(':passageinit', function (ev) {
+			safeCall(function () {
+				var p = ev && ev.passage;
+				if (p && p.title === ENCOUNTER_ACTS_PASSAGE) patchNaturePrevailsExemption(p);
+				if (!S.content.item || !S.content.shop) ensureZeroFeelContent();
+			});
+		});
+		jq(document).on(':passagestart', function (ev) {
+			safeCall(function () {
+				var p = ev && ev.passage;
+				if (p && p.title === ENCOUNTER_ACTS_PASSAGE) patchNaturePrevailsExemption(p);
+			});
+		});
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* 初始化与事件                                                        */
 	/* ------------------------------------------------------------------ */
 
@@ -739,6 +1044,8 @@
 		S.initialized = true;
 		S.wrapOk = wrapPregnancy();
 		installObserver();
+		safeCall(installContentHooks);
+		safeCall(ensureZeroFeelContent);
 		safeCall(scan);
 		return true;
 	}
@@ -755,11 +1062,22 @@
 		injectPanel: function (root) { safeCall(function () { injectPanel(root); }); },
 		injectCheatToggle: function (root) { safeCall(function () { injectCheatToggle(root); }); },
 		wrapPregnancy: function () { return safeCall(wrapPregnancy, false); },
+		zeroFeelCondomKey: ZERO_FEEL_CONDOM.key,
+		ensureContent: function () { return safeCall(ensureZeroFeelContent, false); },
+		patchNaturePrevailsExemption: function (passage) {
+			return safeCall(function () { return patchNaturePrevailsExemption(passage); }, false);
+		},
 		init: function () { return safeCall(init, false); }
 	};
 
 	try {
 		installPassageHook();
+	} catch (e) {
+		logError(e);
+	}
+
+	try {
+		installContentHooks();
 	} catch (e) {
 		logError(e);
 	}
@@ -774,6 +1092,7 @@
 			}
 			setTimeout(function () {
 				try { init(); } catch (e) { logError(e); }
+				safeCall(installContentHooks);
 			}, 0);
 			installObserver();
 		}

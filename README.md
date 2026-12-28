@@ -10,8 +10,7 @@
 ## 中文
 
 面向 **Course of Temptation**（SugarCube 2 + ModLoader）的小型作弊向 Mod。
-
-开启作弊（Options → Difficulty → **Enable Cheats**）后：
+提供以下功能（除第 4 项物品/商店功能外，作弊显示功能需先在 Options → Difficulty 开启 **Enable Cheats**）：
 
 1. **人物面板显示怀孕概率**
    打开左侧 **Character** 面板（Essentials 页）后，在内容末尾追加「怀孕概率」区块，显示：
@@ -40,7 +39,18 @@
    若因怀孕内容未开启、受体已怀孕、IUD、结扎等原因导致受孕率为 0，则显示
    「本次未进行判定」及原因。
 
-4. **双语界面**
+4. **新避孕套「无感™避孕套」**
+   - 成人商店 **Steve's Movie Center and Romantic Supermart**（Sticky Steve's）新增出售
+     「无感™避孕套」（英文界面显示 **Zero-Feel™ Condoms**）。
+   - 主要指标与超薄避孕套一致：价格 $28 / 每包 10 只、生育率系数 ×0.05、快感系数 ×0.95；
+     但破套率高达 **85%**（超薄避孕套为 2%）。
+   - 使用它时不受 **「自然至上」（Nature Prevails）** 倾向的自控惩罚：不会扣除 Composure，
+     也不会显示“隔着套感觉不对”的提示；使用其他避孕套时原版惩罚完全不变。
+   - 破套判定与怀孕判定均沿用原版逻辑；破套后不会套用避孕套的生育率系数。
+   - 怀孕判定框、动作菜单（戴上 / 借出）与商店都会按当前语言显示避孕套名称：
+     中文优先使用 `cn_name`（无感™避孕套），英文优先使用 `name`（Zero-Feel™ Condom）。
+
+5. **双语界面**
    检测到 **ModI18N** 已加载时界面显示中文；未加载 ModI18N（例如英文原版游戏）时，
    所有面板、判定框与作弊选项均自动显示英文。
 
@@ -48,7 +58,7 @@
 
 1. 打开游戏（本 Mod 基于 CourseOfTemptation-ModLoader-v0.8.5e-2.101.1 开发与测试）。
 2. 打开 **Mod 管理器**（界面左下角的按钮；也可尝试 Ctrl+M / Alt+M）。
-3. 选择压缩包 CoT-PregnancyCheat-v1.2.0.zip，点击 **添加旁加载Mod**，确认结果提示成功。
+3. 选择压缩包 CoT-PregnancyCheat-v1.3.0.zip，点击 **添加旁加载Mod**，确认结果提示成功。
 4. 点击 **重新载入** 刷新页面，使 Mod 生效。
 
 卸载：在 Mod 管理器中移除该旁加载 Mod，然后重新载入。
@@ -58,6 +68,8 @@
 - 先开启作弊：Options → Difficulty → Cheat Mode → **Enable Cheats**。
 - 打开人物面板：左侧 **Character** 按钮 → Essentials 页底部。
 - 打开 NPC 面板：在正文/People 列表中点击 NPC 名字 → View Person 对话框底部。
+- 购买无感™避孕套：前往成人商店 Sticky Steve's → Condoms 分类 →
+  Zero-Feel™ Condoms（ModI18N 中文界面显示「无感™避孕套」）。
 - 关闭判定显示：Options → **Cheat** → Pregnancy Debug 取消勾选。
   （该开关是存档变量 $optpregrolldebug，未设置时默认开启。）
 
@@ -65,14 +77,20 @@
 
 - 仅在**开启作弊**时显示；人物面板还需要开启怀孕内容（Options → Content 中的 pregnancy 相关选项）。
 - 判定显示只针对**阴道内射**事件，因为原版只在这些事件中调用怀孕判定；肛交、口交、外射等不会产生判定。
-- 本 Mod **不改变任何概率**：它完全复刻原版 setup.Pregnancy.will_become_pregnant
-  的判定逻辑与 State.random() 消耗顺序，只把数值记录下来用于显示。
+- 除新增「无感™避孕套」本身（破套率 85%）外，本 Mod **不改变任何概率**：它完全复刻原版
+  setup.Pregnancy.will_become_pregnant 的判定逻辑与 State.random() 消耗顺序，只把数值记录下来用于显示。
 - 如果检测到其他 Mod 已经改写了 will_become_pregnant，本 Mod 会退化为
   「代理调用 + 只显示结果」，不会强行覆盖对方的判定逻辑。
-- 本 Mod 通过包装 setup.Pregnancy 的相关函数并监听 SugarCube 的
-  :passagerender 事件工作，不改写任何 Passage，理论上兼容绝大多数 Mod。
+- 本 Mod 通过包装 setup.Pregnancy 的相关函数、监听 SugarCube 的 :passagerender 事件显示判定；
+  「自然至上」豁免则在运行时修补 EncounterActs：只在该 passage 的原有条件后追加一个
+  `_doer.condom isnot "zero-feel™ condom"` 判断，原版惩罚文本、破套提示与怀孕判定逻辑保持不变。
+  修补使用 `Story.get("EncounterActs").element.textContent`（SugarCube 2 中 `Passage.text`
+  是只读 getter），并在 :storyready / :passageinit / :passagestart 时幂等地重新检查，
+  兼容 ModI18N 替换/汉化后的 passage 文本。
 - 若游戏版本更新导致 #character-dialog / setup.Pregnancy 结构变化，面板可能不再显示；
   判定包装使用原版判定行特征检测，失败时会自动退化为只显示结果。
+- 若原版 EncounterActs 结构变化导致找不到「自然至上」条件，本 Mod 不会改动该 passage，
+  其他功能（物品、商店、判定显示）仍正常工作。
 - 脚本文件以防御性分号（;）开头：ModLoader 会把所有 Mod 脚本首尾拼接到同一个
   <script> 中，若前一个 Mod 的脚本末尾漏写分号（例如 WhoIsHere 1.0.0 的
   wihscript.js），拼接到以 ( 开头的语句时浏览器会报
@@ -81,6 +99,10 @@
 
 ### 更新记录
 
+- v1.3.0：成人商店 Sticky Steve's 上架新避孕套「无感™避孕套」（主要指标与超薄避孕套相同，
+  破套率 85%）；使用它时豁免「自然至上」倾向的自控惩罚，其他避孕套保持原版行为；
+  补充 ModI18N 中文名称/描述（cn_name）与测试覆盖；怀孕判定框与动作菜单（戴上/借出）
+  也按当前语言显示避孕套名称（中文优先 cn_name，英文优先 name）；许可证改用 MITNC-1.1。
 - v1.2.0：实现双语界面：加载 ModI18N 时显示中文，否则显示英文；同时兼容
   ModI18N 翻译后的中文「作弊开关」选项标签。
 - v1.1.1：添加 MIT 许可证（LICENSE 随 Mod 压缩包分发）。
@@ -116,24 +138,27 @@ npm run package   # 需要 python3；输出 dist/CoT-PregnancyCheat-v<版本>.zi
 GitHub Actions 工作流（位于 `.github/workflows/`）：
 
 - **CI**（`ci.yml`）：推送到 `master`、提交 Pull Request 或手动触发时，在 Node 22/24 上运行单元测试，并按 `boot.json` 声明的文件列表构建 Mod 压缩包，作为构建产物上传。
-- **Release**（`release.yml`）：推送形如 `v1.2.0` 的标签（或手动指定标签）时，先运行测试，校验标签与 `boot.json` 中的 `version` 一致，再打包并创建 GitHub Release，附带 `CoT-PregnancyCheat-v<版本>.zip`。
+- **Release**（`release.yml`）：推送形如 `v1.3.0` 的标签（或手动指定标签）时，先运行测试，校验标签与 `boot.json` 中的 `version` 一致，再打包并创建 GitHub Release，附带 `CoT-PregnancyCheat-v<版本>.zip`。
 
-发布新版本时，先同步更新 `boot.json`（以及 `package.json`、`README.md` 中的版本号），提交后创建并推送标签，例如：`git tag v1.2.0 && git push origin v1.2.0`。
+发布新版本时，先同步更新 `boot.json`（以及 `package.json`、`README.md` 中的版本号），提交后创建并推送标签，例如：`git tag v1.3.0 && git push origin v1.3.0`。
 
 ### 开发者接口
 
 加载后可通过浏览器控制台调试：
 
 ```js
-window.COTPregCheat.version          // '1.2.0'
+window.COTPregCheat.version          // '1.3.0'
 window.COTPregCheat.shouldShowRoll() // 当前是否应显示判定
 window.COTPregCheat.buildPanelHtml() // 生成人物面板 HTML
-window.COTPregCheat.state            // 内部状态（pending / lastRoll 等）
+window.COTPregCheat.state            // 内部状态（pending / lastRoll / content 等）
+window.COTPregCheat.zeroFeelCondomKey // 'zero-feel™ condom'
+window.COTPregCheat.ensureContent()   // 手动触发物品/商店/EncounterActs 注入
+window.COTPregCheat.patchNaturePrevailsExemption() // 重新检查并修补 EncounterActs
 ```
 
 ### 许可证
 
-本项目（Mod 的代码、样式、文档与压缩包）采用 **MIT License**，详见 [LICENSE](LICENSE)。
+本项目（Mod 的代码、样式、文档与压缩包）采用 **MIT + No Capture License (`MITNC-1.1`)**（`LicenseRef-MITNC-1.1`，源码可用许可证），详见 [LICENSE](LICENSE)。
 
 > 注意：本 Mod 不包含、也不授权《Course of Temptation》游戏本体及其素材；
 > 游戏本体版权归其原作者所有。`WhoIsHere` 等第三方 Mod 亦不属于本项目。
@@ -144,8 +169,7 @@ window.COTPregCheat.state            // 内部状态（pending / lastRoll 等）
 ## English
 
 A small cheat-oriented mod for **Course of Temptation** (SugarCube 2 + ModLoader).
-
-After enabling cheats (Options → Difficulty → **Enable Cheats**):
+It provides the following features (all cheat-display features except item 4 require you to enable cheats first under Options → Difficulty → **Enable Cheats**):
 
 1. **Pregnancy chance in the Character panel**
    Opening the **Character** panel on the left (Essentials tab) appends a pregnancy chance section at the bottom showing:
@@ -174,7 +198,17 @@ After enabling cheats (Options → Difficulty → **Enable Cheats**):
    If conception chance is 0 because pregnancy content is disabled, the receiver is already pregnant, an IUD is present, a vasectomy was performed, etc.,
    the box shows that no check was performed and lists the reasons.
 
-4. **Bilingual interface**
+4. **New condom: Zero-Feel™ Condoms**
+   - The adult store **Steve's Movie Center and Romantic Supermart** (Sticky Steve's) now stocks **Zero-Feel™ Condoms**
+     (shown as 「无感™避孕套」 in Chinese).
+   - Its main stats match the Ultra Thin Condoms: $28 / 10 per pack, fertility multiplier ×0.05, pleasure multiplier ×0.95;
+     however, its break rate is **85%** (Ultra Thin Condoms are 2%).
+   - Using one does not trigger the **Nature Prevails** Composure penalty: no Composure is lost and the "condom feels wrong"
+     line is not shown. Other condoms keep the vanilla penalty unchanged.
+   - Break checks and pregnancy checks use the vanilla logic; once a condom breaks, its fertility multiplier is not applied.
+   - The pregnancy check box, encounter action menu (Wear / Offer to Lend), and shop all display condom names in the current language: Chinese prefers `cn_name` (无感™避孕套) and English prefers `name` (Zero-Feel™ Condom).
+
+5. **Bilingual interface**
    When **ModI18N** is loaded, the interface is displayed in Chinese; when ModI18N is not loaded (for example, in the original English game),
    all panels, check boxes, and cheat options are automatically displayed in English.
 
@@ -182,7 +216,7 @@ After enabling cheats (Options → Difficulty → **Enable Cheats**):
 
 1. Open the game (this mod was developed and tested against CourseOfTemptation-ModLoader-v0.8.5e-2.101.1).
 2. Open the **Mod Manager** (the button in the lower-left corner; Ctrl+M / Alt+M may also work).
-3. Select the archive CoT-PregnancyCheat-v1.2.0.zip and click **Add Sideloaded Mod**, then confirm the success message.
+3. Select the archive CoT-PregnancyCheat-v1.3.0.zip and click **Add Sideloaded Mod**, then confirm the success message.
 4. Click **Reload** to refresh the page and activate the mod.
 
 Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
@@ -192,6 +226,8 @@ Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
 - Enable cheats first: Options → Difficulty → Cheat Mode → **Enable Cheats**.
 - Open the Character panel: left **Character** button → bottom of the Essentials tab.
 - Open the NPC panel: click an NPC's name in the passage text or People list → bottom of the View Person dialog.
+- Buy Zero-Feel™ Condoms: visit Sticky Steve's → Condoms category → Zero-Feel™ Condoms
+  (shown as 「无感™避孕套」 when ModI18N is loaded).
 - Hide the check display: Options → **Cheat** → uncheck Pregnancy Debug.
   (This toggle is the save variable `$optpregrolldebug`; when unset it defaults to enabled.)
 
@@ -199,14 +235,16 @@ Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
 
 - Only shown while **cheats are enabled**; the Character panel also requires pregnancy content to be enabled (the pregnancy-related options under Options → Content).
 - The check display only covers **vaginal insemination** events, because the base game only calls the pregnancy check for those events; anal, oral, and external ejaculation do not produce a check.
-- This mod **does not change any probabilities**: it reproduces the base game's `setup.Pregnancy.will_become_pregnant` logic and `State.random()` consumption order exactly, and only records values for display.
+- Apart from the new Zero-Feel™ Condoms themselves (85% break rate), this mod **does not change any probabilities**: it reproduces the base game's `setup.Pregnancy.will_become_pregnant` logic and `State.random()` consumption order exactly, and only records values for display.
 - If another mod has already modified `will_become_pregnant`, this mod degrades to "delegate the call and only display the result" and does not override the other mod's logic.
-- This mod works by wrapping functions in `setup.Pregnancy` and listening to SugarCube's `:passagerender` event. It does not modify any passages and should theoretically be compatible with the vast majority of mods.
+- This mod wraps functions in `setup.Pregnancy` and listens to SugarCube's `:passagerender` event for the check display. The Nature Prevails exemption patches `EncounterActs` at runtime: it only appends a `_doer.condom isnot "zero-feel™ condom"` test to the existing condition, leaving the original penalty text, condom-break message, and pregnancy logic intact. The patch uses `Story.get("EncounterActs").element.textContent` (in SugarCube 2, `Passage.text` is a read-only getter) and is re-checked idempotently on `:storyready` / `:passageinit` / `:passagestart`, so it stays compatible with passages translated or replaced by ModI18N.
 - If a game update changes the `#character-dialog` / `setup.Pregnancy` structure, the panels may stop appearing; the check wrapper detects the vanilla check line and automatically degrades to result-only display if detection fails.
+- If a game update changes `EncounterActs` so that the Nature Prevails condition cannot be found, this mod leaves the passage untouched; the item, shop, and check-display features keep working.
 - The script file starts with a defensive semicolon (`;`): ModLoader concatenates all mod scripts into a single `<script>`. If the previous mod's script is missing a trailing semicolon (for example, `wihscript.js` in WhoIsHere 1.0.0) and the next statement starts with `(`, the browser reports "(intermediate value)(...) is not a function" and aborts the entire story script. This mod guards against that and can coexist with WhoIsHere normally.
 
 ### Changelog
 
+- v1.3.0: Added Zero-Feel™ Condoms to Sticky Steve's (main stats match Ultra Thin Condoms, 85% break rate); using one exempts the wearer from the Nature Prevails Composure penalty while other condoms keep the vanilla penalty; added localized names/descriptions via `cn_name` and test coverage; the pregnancy check box and encounter action menu (Wear / Offer to Lend) now display condom names in the current language (Chinese prefers `cn_name`, English prefers `name`); switched license to MITNC-1.1.
 - v1.2.0: Implemented a bilingual interface: Chinese when ModI18N is loaded, English otherwise; also supports the Chinese "作弊开关" option label produced by ModI18N.
 - v1.1.1: Added the MIT License (LICENSE is distributed with the mod archive).
 - v1.1.0: Added pregnancy chance display to the View Person (NPC info) panel.
@@ -240,24 +278,27 @@ npm run package   # requires python3; outputs dist/CoT-PregnancyCheat-v<version>
 GitHub Actions workflows (under `.github/workflows/`):
 
 - **CI** (`ci.yml`): on pushes to `master`, pull requests, or manual triggers, runs unit tests on Node 22/24 and builds the mod archive from the file lists declared in `boot.json`, uploading it as a build artifact.
-- **Release** (`release.yml`): when a tag such as `v1.2.0` is pushed (or a tag is specified manually), runs tests first, verifies the tag matches `version` in `boot.json`, then packages the mod and creates a GitHub Release with `CoT-PregnancyCheat-v<version>.zip` attached.
+- **Release** (`release.yml`): when a tag such as `v1.3.0` is pushed (or a tag is specified manually), runs tests first, verifies the tag matches `version` in `boot.json`, then packages the mod and creates a GitHub Release with `CoT-PregnancyCheat-v<version>.zip` attached.
 
-When releasing a new version, update `boot.json` (as well as the version in `package.json` and `README.md`) first, commit, then create and push the tag, for example: `git tag v1.2.0 && git push origin v1.2.0`.
+When releasing a new version, update `boot.json` (as well as the version in `package.json` and `README.md`) first, commit, then create and push the tag, for example: `git tag v1.3.0 && git push origin v1.3.0`.
 
 ### Developer Interface
 
 After loading, you can debug from the browser console:
 
 ```js
-window.COTPregCheat.version          // '1.2.0'
+window.COTPregCheat.version          // '1.3.0'
 window.COTPregCheat.shouldShowRoll() // whether the check should currently be shown
 window.COTPregCheat.buildPanelHtml() // builds the Character panel HTML
-window.COTPregCheat.state            // internal state (pending / lastRoll, etc.)
+window.COTPregCheat.state            // internal state (pending / lastRoll / content, etc.)
+window.COTPregCheat.zeroFeelCondomKey // 'zero-feel™ condom'
+window.COTPregCheat.ensureContent()   // manually run item/shop/EncounterActs injection
+window.COTPregCheat.patchNaturePrevailsExemption() // re-check and patch EncounterActs
 ```
 
 ### License
 
-This project (the mod's code, styles, documentation, and archive) is licensed under the **MIT License**; see [LICENSE](LICENSE).
+This project (the mod's code, styles, documentation, and archive) is licensed under the **MIT + No Capture License (`MITNC-1.1`)** (`LicenseRef-MITNC-1.1`, source-available); see [LICENSE](LICENSE).
 
 > Note: This mod does not include or license the Course of Temptation game itself or its assets;
 > copyright in the game belongs to its original author. Third-party mods such as `WhoIsHere` are not part of this project.
