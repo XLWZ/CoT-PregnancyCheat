@@ -47,6 +47,8 @@
    - 使用它时不受 **「自然至上」（Nature Prevails）** 倾向的自控惩罚：不会扣除 Composure，
      也不会显示“隔着套感觉不对”的提示；使用其他避孕套时原版惩罚完全不变。
    - 破套判定与怀孕判定均沿用原版逻辑；破套后不会套用避孕套的生育率系数。
+   - 怀孕判定框、动作菜单（戴上 / 借出）与商店都会按当前语言显示避孕套名称：
+     中文优先使用 `cn_name`（无感™避孕套），英文优先使用 `name`（Zero-Feel™ Condom）。
 
 5. **双语界面**
    检测到 **ModI18N** 已加载时界面显示中文；未加载 ModI18N（例如英文原版游戏）时，
@@ -99,7 +101,8 @@
 
 - v1.3.0：成人商店 Sticky Steve's 上架新避孕套「无感™避孕套」（主要指标与超薄避孕套相同，
   破套率 85%）；使用它时豁免「自然至上」倾向的自控惩罚，其他避孕套保持原版行为；
-  补充 ModI18N 中文名称/描述（cn_name）与测试覆盖。
+  补充 ModI18N 中文名称/描述（cn_name）与测试覆盖；怀孕判定框与动作菜单（戴上/借出）
+  也按当前语言显示避孕套名称（中文优先 cn_name，英文优先 name）。
 - v1.2.0：实现双语界面：加载 ModI18N 时显示中文，否则显示英文；同时兼容
   ModI18N 翻译后的中文「作弊开关」选项标签。
 - v1.1.1：添加 MIT 许可证（LICENSE 随 Mod 压缩包分发）。
@@ -203,6 +206,7 @@ It provides the following features (all cheat-display features except item 4 req
    - Using one does not trigger the **Nature Prevails** Composure penalty: no Composure is lost and the "condom feels wrong"
      line is not shown. Other condoms keep the vanilla penalty unchanged.
    - Break checks and pregnancy checks use the vanilla logic; once a condom breaks, its fertility multiplier is not applied.
+   - The pregnancy check box, encounter action menu (Wear / Offer to Lend), and shop all display condom names in the current language: Chinese prefers `cn_name` (无感™避孕套) and English prefers `name` (Zero-Feel™ Condom).
 
 5. **Bilingual interface**
    When **ModI18N** is loaded, the interface is displayed in Chinese; when ModI18N is not loaded (for example, in the original English game),
@@ -240,7 +244,7 @@ Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
 
 ### Changelog
 
-- v1.3.0: Added Zero-Feel™ Condoms to Sticky Steve's (main stats match Ultra Thin Condoms, 85% break rate); using one exempts the wearer from the Nature Prevails Composure penalty while other condoms keep the vanilla penalty; added localized names/descriptions via `cn_name` and test coverage.
+- v1.3.0: Added Zero-Feel™ Condoms to Sticky Steve's (main stats match Ultra Thin Condoms, 85% break rate); using one exempts the wearer from the Nature Prevails Composure penalty while other condoms keep the vanilla penalty; added localized names/descriptions via `cn_name` and test coverage; the pregnancy check box and encounter action menu (Wear / Offer to Lend) now display condom names in the current language (Chinese prefers `cn_name`, English prefers `name`).
 - v1.2.0: Implemented a bilingual interface: Chinese when ModI18N is loaded, English otherwise; also supports the Chinese "作弊开关" option label produced by ModI18N.
 - v1.1.1: Added the MIT License (LICENSE is distributed with the mod archive).
 - v1.1.0: Added pregnancy chance display to the View Person (NPC info) panel.
