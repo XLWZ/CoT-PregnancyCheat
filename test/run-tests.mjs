@@ -894,6 +894,7 @@ async function main() {
 		zh.sandbox.window.COTPregCheat.ensureContent();
 		zh.sandbox.window.COTPregCheat.ensureContent();
 		assert(zh.window.Person.prototype.act_name_for === wrapped, '重复 ensure 不重复包装 act_name_for');
+
 	}
 
 	section('Sticky Steve 成人商店上架');
@@ -1095,7 +1096,8 @@ async function main() {
 		const el = w.document.createElement('div');
 		passageEvent(w.jQuery, w.document, el);
 		const text = el.querySelector('.cot-pregcheat-roll').textContent;
-		assert(text.indexOf('zero-feel™ condom ×0.05') !== -1, '判定框显示新避孕套及其系数');
+		assert(text.indexOf('Zero-Feel™ Condom ×0.05') !== -1, '英文判定框显示新避孕套品牌名及其系数');
+		assert(text.indexOf('zero-feel™ condom') === -1, '英文判定框不再显示内部 key');
 
 		const w2 = makeWorld({ modSource });
 		const d2 = makePerson('BrokenCondomDonor', { parts: ['penis'], condom: ZERO_FEEL_KEY, condom_broke: true });
@@ -1105,11 +1107,43 @@ async function main() {
 		const el2 = w2.document.createElement('div');
 		passageEvent(w2.jQuery, w2.document, el2);
 		const text2 = el2.querySelector('.cot-pregcheat-roll').textContent;
-		assert(text2.indexOf('zero-feel™ condom') === -1, '破套时判定框不显示避孕套系数');
+		assert(text2.indexOf('Zero-Feel™ Condom') === -1 && text2.indexOf('zero-feel') === -1, '破套时判定框不显示避孕套系数');
 
 		const w3 = makeWorld({ modSource, modI18N: true });
 		const html = w3.sandbox.window.COTPregCheat.buildPanelHtml();
 		assert(html.indexOf('对方戴避孕套时：<b>0.75% ~ 2.3%</b>') !== -1, '新避孕套不改变面板的避孕套概率区间');
+
+		const w4 = makeWorld({ modSource, modI18N: true });
+		const d4 = makePerson('CondomDonorZh', { parts: ['penis'], condom: ZERO_FEEL_KEY });
+		w4.setRandom([0.04, 0.2]);
+		w4.Pregnancy.inseminated(d4, w4.pc);
+		const el4 = w4.document.createElement('div');
+		passageEvent(w4.jQuery, w4.document, el4);
+		const text4 = el4.querySelector('.cot-pregcheat-roll').textContent;
+		assert(text4.indexOf('无感™避孕套 ×0.05') !== -1, '中文判定框显示无感™避孕套及其系数');
+		assert(text4.indexOf('zero-feel') === -1, '中文判定框不含内部 key');
+
+		// 真实 ModI18N 会为原版避孕套提供 cn_name；判定框应显示中文名而不是原始 key。
+		const w5 = makeWorld({ modSource, modI18N: true });
+		w5.setup.miscitems['cheap condom'].cn_name = '廉价避孕套';
+		const d5 = makePerson('CheapCondomDonor', { parts: ['penis'], condom: 'cheap condom' });
+		w5.setRandom([0.07, 0.2]);
+		w5.Pregnancy.inseminated(d5, w5.pc);
+		const el5 = w5.document.createElement('div');
+		passageEvent(w5.jQuery, w5.document, el5);
+		const text5 = el5.querySelector('.cot-pregcheat-roll').textContent;
+		assert(text5.indexOf('廉价避孕套 ×0.075') !== -1, '原版避孕套有 cn_name 时判定框显示中文名');
+		assert(text5.indexOf('cheap condom') === -1, '有 cn_name 时不再显示原版内部 key');
+
+		// 英文环境下原版避孕套没有 name 字段时回退到原始 key（不改变既有行为）。
+		const w6 = makeWorld({ modSource });
+		const d6 = makePerson('CheapCondomDonorEn', { parts: ['penis'], condom: 'cheap condom' });
+		w6.setRandom([0.07, 0.2]);
+		w6.Pregnancy.inseminated(d6, w6.pc);
+		const el6 = w6.document.createElement('div');
+		passageEvent(w6.jQuery, w6.document, el6);
+		const text6 = el6.querySelector('.cot-pregcheat-roll').textContent;
+		assert(text6.indexOf('cheap condom ×0.075') !== -1, '英文无 name 字段时仍回退原始 key');
 	}
 
 	console.log('\n' + (failures === 0 ? 'ALL PASSED' : failures + ' FAILED') + ' (' + checks + ' checks)');

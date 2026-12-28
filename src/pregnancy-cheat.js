@@ -590,6 +590,24 @@
 	/* 判定结果显示                                                        */
 	/* ------------------------------------------------------------------ */
 
+	// 判定框中显示的避孕套名称：中文优先 cn_name，英文优先 name；
+	// 新避孕套在字段缺失时回退到品牌名，其余情况回退到原始 key（保持旧测试/旧数据兼容）。
+	function condomDisplayName(condomKey) {
+		if (condomKey == null) return L('避孕套', 'condom');
+		var key = String(condomKey);
+		var item = safeCall(function () {
+			return (typeof setup !== 'undefined' && setup && setup.miscitems) ? setup.miscitems[key] : null;
+		}, null);
+		if (isChinese()) {
+			if (item && item.cn_name) return String(item.cn_name);
+			if (key === ZERO_FEEL_CONDOM.key) return ZERO_FEEL_CONDOM.zhName;
+			return key;
+		}
+		if (item && item.name) return String(item.name);
+		if (key === ZERO_FEEL_CONDOM.key) return ZERO_FEEL_CONDOM.enName;
+		return key;
+	}
+
 	function buildRollEntryHtml(info) {
 		var html = '<div class="cot-pregcheat-roll-entry">';
 		html += '<div class="cot-pregcheat-roll-line">' + L('供体：', 'Donor: ') + '<b>' + esc(info.donorName) + '</b> · ' + L('受体：', 'Receiver: ') + '<b>' + esc(info.receiverName) + '</b></div>';
@@ -611,7 +629,7 @@
 
 		var condomNote = '';
 		if (info.condomMultiplier != null) {
-			condomNote = L('（', ' (') + esc(info.condomItem || L('避孕套', 'condom')) + ' ×' + info.condomMultiplier + L('）', ')');
+			condomNote = L('（', ' (') + esc(condomDisplayName(info.condomItem || L('避孕套', 'condom'))) + ' ×' + info.condomMultiplier + L('）', ')');
 		}
 		html += '<div class="cot-pregcheat-roll-line">' + L('供体生育率：<b>', 'Donor fertility: <b>') + fmtPct(info.donorFEffective) + '</b>' + condomNote +
 			L(' · 受体受孕率：<b>', ' · Receiver conception chance: <b>') + fmtPct(info.receiverF) + '</b></div>';
