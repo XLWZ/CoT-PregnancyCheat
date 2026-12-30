@@ -80,3 +80,14 @@
 	display: block;
 	margin-top: 0.2em;
 }
+
+.cot-pregcheat-compat-note {
+	color: rgb(170, 214, 245);
+	font-size: 0.88em;
+	opacity: 0.92;
+}
+
+.cot-pregcheat-overhaul-entry {
+	padding-left: 0.55em;
+	border-left: 3px solid rgba(132, 196, 240, 0.75);
+}
