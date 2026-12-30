@@ -1,7 +1,7 @@
 /*!
  * SPDX-License-Identifier: LicenseRef-MITNC-1.1
  * Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
- * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.3.0
+ * CoT Pregnancy Cheat（CoT 怀孕概率作弊）v1.4.0
  *
  * 为 Course of Temptation（SugarCube 2）提供以下功能：
  *   1. 开启作弊时，在「人物面板」（Character 对话框）显示主角的怀孕概率明细；
@@ -38,7 +38,7 @@
 ;(function () {
 	'use strict';
 
-	var MOD_VERSION = '1.3.0';
+	var MOD_VERSION = '1.4.0';
 	var LOG_PREFIX = '[CoT PregnancyCheat]';
 	var DEFAULT_SHOW_ROLL = true; // 作弊选项中该显示开关的默认值（未设置时）
 
