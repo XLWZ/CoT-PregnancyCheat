@@ -16,6 +16,12 @@
  * 除新增物品与「自然至上」豁免外，本 Mod 不改变原版任何判定概率：
  *   - 重写 setup.Pregnancy.will_become_pregnant 时完全复刻原版逻辑与随机数消耗顺序；
  *   - 若检测到该函数已被其他 Mod 改写，则改为代理调用，只读取结果、不再复刻判定。
+ *   - 与 CoT-PregnancyOverhaul（排卵周期 + 精子池 + 换日结算）同时加载时自动切换为
+ *     只读集成模式：不再包装/复刻 will_become_pregnant，只在 Overhaul 的 inseminated
+ *     外层记录精子注入结果，并监听 initiate_pregnancy 记录换日结算受孕；人物面板
+ *     改用 Overhaul 的模型 API（fertility_today / getContraception /
+ *     expectedCycleProbability）展示模型期望值。两种加载顺序（Cheat 在前 / Overhaul
+ *     在前）最终都收敛到同一集成模式，不竞争判定权。
  *   - 对 EncounterActs 的修补只豁免「无感™避孕套」，其他避孕套保持原版惩罚；
  *     修补在运行时基于当前 Passage 文本进行，兼容 ModI18N 汉化后的文本。
  *
@@ -66,11 +72,20 @@
 	var S = {
 		initialized: false,
 		wrapOk: false,
+		mode: null, // 'vanilla' | 'overhaul'
 		content: { item: false, shop: false, passage: false },
 		contentReady: false,
 		contentHooked: false,
 		lastRoll: null,
 		pending: [],
+		lastTurns: undefined,
+		lastGameday: undefined,
+		overhaulSettlingDepth: 0,
+		overhaulInseminatedDepth: 0,
+		overhaulInitiateDepth: 0,
+		overhaulLiveReceivers: {},
+		overhaulLivePairs: {},
+		saveHooked: false,
 		scanTimer: 0,
 		observer: null
 	};
@@ -116,6 +131,12 @@
 		try { return (typeof V !== 'undefined') ? V : undefined; } catch (e) { return undefined; }
 	}
 
+	function getPregnancyModule() {
+		return safeCall(function () {
+			return (typeof setup !== 'undefined' && setup) ? setup.Pregnancy : null;
+		}, null);
+	}
+
 	function cheatsOn() {
 		var v = vars();
 		return !!(v && v.cheatsenabled === true);
@@ -147,6 +168,16 @@
 
 	function fmtRoll(x) {
 		return (typeof x === 'number' && isFinite(x)) ? x.toFixed(4) : '—';
+	}
+
+	function fmtAmount(x) {
+		if (typeof x !== 'number' || !isFinite(x) || x <= 0) return '0';
+		return x.toFixed(1);
+	}
+
+	function fmtMult(x) {
+		if (typeof x !== 'number' || !isFinite(x)) return '0';
+		return String(Math.round(x * 1000) / 1000);
 	}
 
 	function esc(s) {
@@ -198,6 +229,312 @@
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* CoT-PregnancyOverhaul 兼容层（只读集成，不竞争判定权）               */
+	/* ------------------------------------------------------------------ */
+
+	function currentOpenDay(v) {
+		var g = (v && typeof v.gameday === 'number' && isFinite(v.gameday)) ? v.gameday : 1;
+		var hour = (v && typeof v.hour === 'number' && isFinite(v.hour)) ? v.hour : 12;
+		return g - (hour < 6 ? 1 : 0);
+	}
+
+	function overhaulApi() {
+		return safeCall(function () {
+			var api = window.CoTPregnancyOverhaul;
+			return (api && typeof api === 'object') ? api : null;
+		}, null);
+	}
+
+	// 仅当 Overhaul 真正完成了包装后才视为接管；单纯脚本已定义 API 但尚未 init
+	// （例如 setup.Pregnancy 尚未就绪）时不切换，避免误丢原版判定显示。
+	function overhaulActive() {
+		var P = getPregnancyModule();
+		if (!P) return false;
+		if (P.__cotPregOverhaulWrapped === true) return true;
+		var w = P.will_become_pregnant;
+		if (w && (w.__cotPregOverhaul || w.__cotPregOverhaulWrapped)) return true;
+		return false;
+	}
+
+	// Overhaul 模型常量（优先读取其公开 constants，缺失时使用 v1.0.0 默认值）。
+	function overhaulConstants() {
+		var api = overhaulApi();
+		var c = (api && api.constants && typeof api.constants === 'object') ? api.constants : {};
+		var egg = (Array.isArray(c.EGG_VIABILITY) && c.EGG_VIABILITY.length)
+			? c.EGG_VIABILITY.slice() : [1.0, 0.20];
+		var maxEgg = (typeof c.MAX_EGG_AGE === 'number' && isFinite(c.MAX_EGG_AGE))
+			? c.MAX_EGG_AGE : Math.max(0, egg.length - 1);
+		var dist = Array.isArray(c.OVULATION_DIST) ? c.OVULATION_DIST : [
+			[11, 0.03], [12, 0.12], [13, 0.26], [14, 0.33],
+			[15, 0.18], [16, 0.06], [17, 0.02]
+		];
+		return {
+			BASE_SPERM: (typeof c.BASE_SPERM === 'number' && isFinite(c.BASE_SPERM)) ? c.BASE_SPERM : 100,
+			MIN_SPERM: (typeof c.MIN_SPERM === 'number' && isFinite(c.MIN_SPERM)) ? c.MIN_SPERM : 0.05,
+			MAX_SPERM_AGE: (typeof c.MAX_SPERM_AGE === 'number' && isFinite(c.MAX_SPERM_AGE)) ? c.MAX_SPERM_AGE : 5,
+			MAX_EGG_AGE: maxEgg,
+			EGG_VIABILITY: egg,
+			K_BASE: (typeof c.K_BASE === 'number' && isFinite(c.K_BASE)) ? c.K_BASE : 0.0055,
+			DAILY_SURVIVAL: (typeof c.DAILY_SURVIVAL === 'number' && isFinite(c.DAILY_SURVIVAL)) ? c.DAILY_SURVIVAL : 0.55,
+			IUD_SURVIVAL: (typeof c.IUD_SURVIVAL === 'number' && isFinite(c.IUD_SURVIVAL)) ? c.IUD_SURVIVAL : 0.25,
+			SPERMICIDE_INITIAL_MULT: (typeof c.SPERMICIDE_INITIAL_MULT === 'number' && isFinite(c.SPERMICIDE_INITIAL_MULT))
+				? c.SPERMICIDE_INITIAL_MULT : 0.5,
+			SPERMICIDE_DECAY_MULT: (typeof c.SPERMICIDE_DECAY_MULT === 'number' && isFinite(c.SPERMICIDE_DECAY_MULT))
+				? c.SPERMICIDE_DECAY_MULT : 0.5,
+			EC_HOSTILE_FACTOR: (typeof c.EC_HOSTILE_FACTOR === 'number' && isFinite(c.EC_HOSTILE_FACTOR))
+				? c.EC_HOSTILE_FACTOR : 0.20,
+			OVULATION_DIST: dist
+		};
+	}
+
+	// 按真实精子批次计算单次内射的周期期望：
+	//   S_age = S_0 × (survival × 杀精衰减)^age，低于 MIN_SPERM 的批次跳过；
+	//   卵子端 exp(-K_BASE × viability × eff × S_age)。
+	// 当 S_0=BASE_SPERM、无杀精、无避孕套时与 Overhaul 的
+	// expectedCycleProbability(cday, survival, eff) 完全一致。
+	function overhaulBatchExpectation(cday, batch, survival, eff, cst) {
+		var total = 0;
+		for (var i = 0; i < cst.OVULATION_DIST.length; i++) {
+			var row = cst.OVULATION_DIST[i];
+			if (!row || row.length < 2) continue;
+			var O = row[0];
+			var prob = row[1];
+			if (typeof O !== 'number' || !isFinite(O) || typeof prob !== 'number' || !isFinite(prob)) continue;
+			var survNo = 1;
+			for (var eggOffset = 0; eggOffset <= cst.MAX_EGG_AGE; eggOffset++) {
+				var eggDay = O + eggOffset;
+				var age = eggDay - cday;
+				if (age < 0 || age > cst.MAX_SPERM_AGE) continue;
+				var sperm = batch * Math.pow(survival, age);
+				if (!(sperm >= cst.MIN_SPERM)) continue;
+				var viability = (typeof cst.EGG_VIABILITY[eggOffset] === 'number') ? cst.EGG_VIABILITY[eggOffset] : 0;
+				survNo *= Math.exp(-cst.K_BASE * viability * eff * sperm);
+			}
+			total += prob * (1 - survNo);
+		}
+		return total;
+	}
+
+	// 对齐 Overhaul 的 isSpermicideCondom 判定规则。
+	function isSpermicideCondomItem(key, info) {
+		if (info && typeof info === 'object') {
+			if (info.spermicide === true || info.spermicidal === true ||
+				info.spermicideCoating === true || info.hasSpermicide === true ||
+				info['spermicide coating'] === true) return true;
+			if (typeof info.coating === 'string' && info.coating.toLowerCase().indexOf('spermicide') !== -1) return true;
+		}
+		return typeof key === 'string' && key.toLowerCase().indexOf('spermicide') !== -1;
+	}
+
+	// 按 Overhaul 的真实批次模型计算单次期望受孕概率：
+	//   P = (1 - pSuppress) × hostile × batchExpectation(
+	//       cday, S0, survival×(杀精?SPERMICIDE_DECAY_MULT:1),
+	//       ageFert × optfertility × contraception.factor, constants)
+	//   S0 = BASE_SPERM × donorFactor × barrierMult × (杀精?SPERMICIDE_INITIAL_MULT:1)
+	// 不能把避孕套阻隔简单并入 eff：杀精套的初始杀灭、每日衰减加倍与
+	// MIN_SPERM 截断都作用在批次量上。API 缺失或异常时返回 undefined 由调用方回退。
+	function overhaulChance(target, condomMult, donorFactor, spermicide) {
+		var api = overhaulApi();
+		if (!api || typeof api.expectedCycleProbability !== 'function' ||
+			typeof api.getContraception !== 'function') return undefined;
+		var P = getPregnancyModule();
+		var v = vars();
+		if (!P || !v) return undefined;
+		var day = currentOpenDay(v);
+		var cday = safeCall(function () { return P.cycle_day(target, day); }, undefined);
+		if (typeof cday !== 'number' || !isFinite(cday)) return undefined;
+		var contra = safeCall(function () { return api.getContraception(target, day); }, null);
+		if (!contra) return undefined;
+		var ageFert = safeCall(function () { return P.is_fertile(target, false); }, undefined);
+		if (ageFert === false) return 0;
+		if (ageFert === true) ageFert = 1;
+		if (typeof ageFert !== 'number' || !isFinite(ageFert)) return undefined;
+		var opt = (typeof v.optfertility === 'number' && isFinite(v.optfertility)) ? v.optfertility : 1;
+		var b = (typeof condomMult === 'number' && isFinite(condomMult) && condomMult >= 0) ? condomMult : 1;
+		var d = (typeof donorFactor === 'number' && isFinite(donorFactor) && donorFactor >= 0) ? donorFactor : 1;
+		var sp = !!spermicide;
+		var cst = overhaulConstants();
+		var batch = cst.BASE_SPERM * d * b * (sp ? cst.SPERMICIDE_INITIAL_MULT : 1);
+		if (!(batch > 0)) return 0;
+		var factor = (typeof contra.factor === 'number' && isFinite(contra.factor)) ? contra.factor : 1;
+		var eff = ageFert * opt * factor;
+		var baseSurvival = contra.iudDecay ? cst.IUD_SURVIVAL : cst.DAILY_SURVIVAL;
+		var survival = baseSurvival * (sp ? cst.SPERMICIDE_DECAY_MULT : 1);
+		var st = safeCall(function () {
+			return (typeof api.getState === 'function') ? api.getState(target) : null;
+		}, null);
+		var hostile = 1;
+		if (st && typeof st.hostileUntil === 'number' && st.hostileUntil >= day) {
+			hostile = cst.EC_HOSTILE_FACTOR;
+		}
+		var base = overhaulBatchExpectation(cday, batch, survival, eff, cst);
+		if (typeof base !== 'number' || !isFinite(base)) return undefined;
+		var pSup = (typeof contra.pSuppress === 'number' && isFinite(contra.pSuppress)) ? contra.pSuppress : 0;
+		return (1 - pSup) * hostile * base;
+	}
+
+	// Overhaul 模式下遍历 setup.miscitems 中的避孕套，按各自阻隔/杀精特性
+	// 计算单次期望后取 [min, max]。
+	function overhaulCondomChanceRange(target, donorFactor) {
+		var items = safeCall(function () {
+			return (typeof setup !== 'undefined' && setup) ? setup.miscitems : null;
+		}, null);
+		if (!items || typeof items !== 'object') return null;
+		var has = false;
+		var min = Infinity;
+		var max = -Infinity;
+		var keys = Object.keys(items);
+		for (var i = 0; i < keys.length; i++) {
+			var key = keys[i];
+			if (typeof key !== 'string' || key.toLowerCase().indexOf('condom') === -1) continue;
+			var item = items[key];
+			if (!item || typeof item !== 'object') continue;
+			var mult = item.fertilityMultiplier;
+			if (typeof mult !== 'number' || !isFinite(mult) || mult < 0 || mult > 1) continue;
+			var p = overhaulChance(target, mult, donorFactor, isSpermicideCondomItem(key, item));
+			if (typeof p !== 'number' || !isFinite(p)) continue;
+			has = true;
+			if (p < min) min = p;
+			if (p > max) max = p;
+		}
+		return has ? { min: min, max: max } : null;
+	}
+
+	function canonicalPersonName(npc) {
+		if (npc == null) return null;
+		var v = vars();
+		try {
+			if (v && v.pc && typeof v.pc.equals === 'function' && v.pc.equals(npc)) return 'PC';
+		} catch (ignore) {}
+		if (typeof npc === 'string') {
+			if (npc === 'PC') return 'PC';
+			var n = null;
+			try {
+				if (typeof setup !== 'undefined' && setup && setup.people &&
+					typeof setup.people.get_name === 'function') {
+					n = setup.people.get_name(npc);
+				}
+			} catch (ignore2) {}
+			return (typeof n === 'string' && n) ? n : npc;
+		}
+		var n2 = null;
+		try {
+			if (typeof setup !== 'undefined' && setup && setup.people &&
+				typeof setup.people.get_name === 'function') {
+				n2 = setup.people.get_name(npc);
+			}
+		} catch (ignore3) {}
+		if (typeof n2 === 'string' && n2) return n2;
+		if (npc && npc.person) return String(npc.person);
+		if (npc && npc.name) return String(npc.name);
+		return null;
+	}
+
+	// 判断调用前状态是否处于 Overhaul 的卵子有效窗口（排卵日或次日）。
+	function overhaulEggActiveInState(st, v) {
+		if (!st || typeof st.ovulationDay !== 'number' || !isFinite(st.ovulationDay)) return false;
+		var cst = overhaulConstants();
+		var openDay = currentOpenDay(v);
+		var candidates = [openDay, openDay - 1];
+		for (var i = 0; i < candidates.length; i++) {
+			var diff = candidates[i] - st.ovulationDay;
+			if (diff >= 0 && diff <= cst.MAX_EGG_AGE) return true;
+		}
+		return false;
+	}
+
+	function overhaulHasDonorSperm(st, donorKey) {
+		if (!st || !Array.isArray(st.spermPool) || !donorKey) return false;
+		var cst = overhaulConstants();
+		for (var i = 0; i < st.spermPool.length; i++) {
+			var e = st.spermPool[i];
+			if (!e || e.donor !== donorKey) continue;
+			if (!(typeof e.count === 'number' && isFinite(e.count) && e.count > 0)) continue;
+			if (typeof e.ageDays === 'number' && e.ageDays > cst.MAX_SPERM_AGE) continue;
+			return true;
+		}
+		return false;
+	}
+
+	// 记录本局发生过“现场 P.inseminated”的受体/配对，用于过滤纯后台 NPC 受孕。
+	function markOverhaulLiveEncounter(donor, receiver) {
+		var donorKey = canonicalPersonName(donor);
+		var receiverKey = canonicalPersonName(receiver);
+		if (receiverKey) S.overhaulLiveReceivers[receiverKey] = true;
+		if (donorKey && receiverKey) S.overhaulLivePairs[donorKey + '|' + receiverKey] = true;
+	}
+
+	function shouldNotifyOverhaulConception(donorKey, receiverKey) {
+		if (!donorKey && !receiverKey) return false;
+		if (donorKey === 'PC' || receiverKey === 'PC') return true;
+		if (receiverKey && S.overhaulLiveReceivers[receiverKey]) return true;
+		if (donorKey && receiverKey && S.overhaulLivePairs[donorKey + '|' + receiverKey]) return true;
+		return false;
+	}
+
+	// Overhaul 在 addSperm 中以 is_fertile(donor, raw=true) 作为供体生育因子，
+	// 并单独排除输精管结扎。不能使用 fertility_today，因为对可受孕角色它返回
+	// 的是受体周期模型概率而非供体因子。
+	function overhaulDonorFactor(target) {
+		var P = getPregnancyModule();
+		if (!P) return undefined;
+		var f = safeCall(function () { return P.is_fertile(target, true); }, undefined);
+		if (f === false) return 0;
+		if (f === true) f = 1;
+		if (typeof f !== 'number' || !isFinite(f)) return undefined;
+		if (safeCall(function () { return P.has_vasectomy(target); }, false)) return 0;
+		return f;
+	}
+
+	function overhaulContraceptionLabels(target, v) {
+		var out = [];
+		var api = overhaulApi();
+		if (!api || typeof api.getContraception !== 'function') return out;
+		var day = currentOpenDay(v);
+		var contra = safeCall(function () { return api.getContraception(target, day); }, null);
+		if (contra && Array.isArray(contra.methods)) {
+			for (var i = 0; i < contra.methods.length; i++) {
+				var m = contra.methods[i];
+				if (!m || !m.type) continue;
+				if (m.type === 'pill') {
+					if (m.missed >= 2) {
+						out.push(L('口服避孕药（漏服 ' + m.missed + ' 天，已失效）',
+							'Oral contraceptives (missed ' + m.missed + ' day(s), ineffective)'));
+					} else {
+						out.push(L('口服避孕药（漏服 ' + m.missed + ' 天；排卵抑制 ' + fmtPct(m.pSuppress) +
+							'，黏液系数 ×' + fmtMult(m.factor) + '）',
+							'Oral contraceptives (missed ' + m.missed + ' day(s); ovulation suppression ' +
+							fmtPct(m.pSuppress) + ', mucus factor ×' + fmtMult(m.factor) + ')'));
+					}
+				} else if (m.type === 'implant') {
+					out.push(L('皮下埋植（排卵抑制 99.5%，黏液系数 ×0.10）',
+						'Subdermal implant (ovulation suppression 99.5%, mucus factor ×0.10)'));
+				} else if (m.type === 'iud') {
+					out.push(L('宫内节育器（不抑制排卵；精子每日存活率 ×0.25，受精系数 ×0.002）',
+						'IUD (does not suppress ovulation; daily sperm survival ×0.25, fertilization factor ×0.002)'));
+				} else if (m.type === 'larc') {
+					out.push(L('长效避孕（IUD/埋植；排卵抑制 99.5%，黏液系数 ×0.10）',
+						'Long-acting contraception (IUD/implant; ovulation suppression 99.5%, mucus factor ×0.10)'));
+				}
+			}
+		}
+		var st = safeCall(function () {
+			return (typeof api.getState === 'function') ? api.getState(target) : null;
+		}, null);
+		if (st) {
+			if (typeof st.suppressUntil === 'number' && st.suppressUntil >= day) {
+				out.push(L('紧急避孕：排卵抑制至第 ' + st.suppressUntil + ' 天',
+					'Emergency contraception: ovulation suppressed through day ' + st.suppressUntil));
+			}
+			if (typeof st.hostileUntil === 'number' && st.hostileUntil >= day) {
+				out.push(L('紧急避孕：不利环境至第 ' + st.hostileUntil + ' 天（×0.20）',
+					'Emergency contraception: hostile environment through day ' + st.hostileUntil + ' (×0.20)'));
+			}
+		}
+		return out;
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* 人物面板：怀孕概率                                                   */
 	/* ------------------------------------------------------------------ */
 
@@ -219,9 +556,11 @@
 		if (!cheatsOn()) return '';
 		var v = vars();
 		if (!v || !v.pc) return '';
-		var P;
-		try { P = setup.Pregnancy; } catch (e) { return ''; }
+		var P = getPregnancyModule();
 		if (!P) return '';
+
+		var model = overhaulActive();
+		var openDay = model ? currentOpenDay(v) : null;
 
 		if (!pregContentOn()) {
 			return wrapPanelHtml([L('怀孕内容已在「内容选项」中关闭。', 'Pregnancy content is disabled in Content Options.')], null);
@@ -252,22 +591,53 @@
 		}
 
 		if (canGet && !pregnant) {
-			var cyc = safeCall(function () { return P.cycle_day(pc); }, 0);
-			var fert = safeCall(function () { return P.fertility_today(pc); }, 0);
-			var windowLabel = (cyc >= 8 && cyc <= 15) ? L('（易孕窗口）', ' (fertile window)') : '';
+			var cyc = safeCall(function () {
+				return model ? P.cycle_day(pc, openDay) : P.cycle_day(pc);
+			}, 0);
+			var windowLabel = (!model && cyc >= 8 && cyc <= 15) ? L('（易孕窗口）', ' (fertile window)') : '';
 			rows.push(L('周期：第 <b>', 'Cycle: day <b>') + cyc + L('</b> / 28 天', '</b> / 28') + windowLabel);
-			rows.push(L('今日受孕率：<b>', "Today's conception chance: <b>") + fmtPct(fert) + '</b>');
-			rows.push(L('单次无套内射（对方可生育）：<b>', 'Single unprotected insemination (if the other can conceive): <b>') + fmtPct(fert) + '</b>');
+			var fert = safeCall(function () {
+				return model ? P.fertility_today(pc, openDay, false) : P.fertility_today(pc);
+			}, 0);
 			var cm = condomMultiplierRange();
-			if (cm && fert > 0) {
-				rows.push(L('对方戴避孕套时：<b>', 'If the other wears a condom: <b>') + fmtPct(fert * cm.min) + ' ~ ' + fmtPct(fert * cm.max) + '</b>');
+			if (model) {
+				rows.push(L('模型期望单次无套受孕率：<b>', 'Model expected single unprotected conception chance: <b>') + fmtPct(fert) + '</b>');
+				var range = safeCall(function () { return overhaulCondomChanceRange(pc, 1); }, null);
+				if (range && fert > 0) {
+					rows.push(L('对方戴避孕套时（模型估算）：<b>', 'If the other wears a condom (model estimate): <b>') +
+						fmtPct(range.min) + ' ~ ' + fmtPct(range.max) + '</b>');
+				} else if (cm && fert > 0) {
+					rows.push(L('对方戴避孕套时：<b>', 'If the other wears a condom: <b>') +
+						fmtPct(fert * cm.min) + ' ~ ' + fmtPct(fert * cm.max) + '</b>');
+				}
+			} else {
+				rows.push(L('今日受孕率：<b>', "Today's conception chance: <b>") + fmtPct(fert) + '</b>');
+				rows.push(L('单次无套内射（对方可生育）：<b>', 'Single unprotected insemination (if the other can conceive): <b>') + fmtPct(fert) + '</b>');
+				if (cm && fert > 0) {
+					rows.push(L('对方戴避孕套时：<b>', 'If the other wears a condom: <b>') +
+						fmtPct(fert * cm.min) + ' ~ ' + fmtPct(fert * cm.max) + '</b>');
+				}
 			}
 		}
 
 		if (canGive) {
-			var donorF = safeCall(function () { return P.fertility_today(pc); }, 0);
+			var donorF;
+			if (model) {
+				donorF = safeCall(function () { return overhaulDonorFactor(pc); }, undefined);
+				if (typeof donorF !== 'number' || !isFinite(donorF)) {
+					donorF = safeCall(function () { return P.fertility_today(pc, openDay, false); }, 0);
+				}
+			} else {
+				donorF = safeCall(function () { return P.fertility_today(pc); }, 0);
+			}
 			rows.push(L('供体今日生育率：<b>', "Today's donor fertility: <b>") + fmtPct(donorF) + '</b>');
-			rows.push(L('单次内射使对方怀孕：<b>', 'Single insemination chance to impregnate the other: <b>') + fmtPct(donorF) + L('</b> × 对方受孕率', '</b> × their conception chance'));
+			if (model) {
+				rows.push(L('单次内射使对方怀孕：<b>', 'Single insemination chance to impregnate the other: <b>') +
+					fmtPct(donorF) + L('</b> × 对方当前周期模型受孕率', '</b> × their current-cycle model conception chance'));
+			} else {
+				rows.push(L('单次内射使对方怀孕：<b>', 'Single insemination chance to impregnate the other: <b>') +
+					fmtPct(donorF) + L('</b> × 对方受孕率', '</b> × their conception chance'));
+			}
 			if (!canGet && safeCall(function () { return P.has_vasectomy(pc); }, false)) {
 				rows.push(L('已做输精管结扎手术。', 'Has had a vasectomy.'));
 			}
@@ -275,15 +645,20 @@
 
 		// 避孕状态
 		if (canGet) {
-			var contraceptives = [];
-			if (safeCall(function () { return P.on_birth_control(pc); }, false)) {
-				var missed = safeCall(function () { return P.pills_missed(); }, 0);
-				contraceptives.push(L('口服避孕药（近三天漏服 ' + missed + ' 天）', 'Oral contraceptives (missed ' + missed + ' day(s) in the last three days)'));
+			if (model) {
+				var labels = overhaulContraceptionLabels(pc, v);
+				rows.push(L('避孕：', 'Contraception: ') + (labels.length ? labels.join(L('；', '; ')) : L('无', 'None')));
+			} else {
+				var contraceptives = [];
+				if (safeCall(function () { return P.on_birth_control(pc); }, false)) {
+					var missed = safeCall(function () { return P.pills_missed(); }, 0);
+					contraceptives.push(L('口服避孕药（近三天漏服 ' + missed + ' 天）', 'Oral contraceptives (missed ' + missed + ' day(s) in the last three days)'));
+				}
+				if (safeCall(function () { return P.has_iud(pc); }, false)) {
+					contraceptives.push(L('宫内节育器 / 皮下埋植', 'IUD / implant'));
+				}
+				rows.push(L('避孕：', 'Contraception: ') + (contraceptives.length ? contraceptives.join(L('、', ', ')) : L('无', 'None')));
 			}
-			if (safeCall(function () { return P.has_iud(pc); }, false)) {
-				contraceptives.push(L('宫内节育器 / 皮下埋植', 'IUD / implant'));
-			}
-			rows.push(L('避孕：', 'Contraception: ') + (contraceptives.length ? contraceptives.join(L('、', ', ')) : L('无', 'None')));
 		}
 
 		var mult = v.optfertility;
@@ -291,7 +666,18 @@
 			rows.push(L('生育率倍率：×', 'Fertility multiplier: ×') + mult + L('（难度选项）', ' (difficulty option)'));
 		}
 
-		var hint = L('按当前周期、避孕状态与生育率设置实时计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。', 'Calculated live from the current cycle, contraception, and fertility settings. Actual check = donor fertility × receiver conception chance (then multiplied by the condom factor); both must pass separate rolls.');
+		if (model) {
+			rows.push('<span class="cot-pregcheat-compat-note">' +
+				L('怀孕判定由 CoT-PregnancyOverhaul 接管（排卵周期 + 精子池，睡眠换日后结算）；上方为模型期望值。',
+					'Pregnancy checks are handled by CoT-PregnancyOverhaul (ovulation cycle + sperm pool, settled after sleep); values above are model expectations.') +
+				'</span>');
+		}
+
+		var hint = model
+			? L('由 CoT-PregnancyOverhaul 接管：内射只写入精子池，受孕在排卵日/次日与换日后按模型结算；避孕套阻隔与供体生育因子在注入时生效。',
+				'Handled by CoT-PregnancyOverhaul: insemination only fills the sperm pool and conception is settled after sleep around ovulation; condom barriers and donor fertility apply at injection time.')
+			: L('按当前周期、避孕状态与生育率设置实时计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。',
+				'Calculated live from the current cycle, contraception, and fertility settings. Actual check = donor fertility × receiver conception chance (then multiplied by the condom factor); both must pass separate rolls.');
 		return wrapPanelHtml(rows, hint);
 	}
 
@@ -324,9 +710,10 @@
 		if (npc == null) return '';
 		var v = vars();
 		if (!v) return '';
-		var P;
-		try { P = setup.Pregnancy; } catch (e) { return ''; }
+		var P = getPregnancyModule();
 		if (!P) return '';
+		var model = overhaulActive();
+		var openDay = model ? currentOpenDay(v) : null;
 
 		var obj = resolveNpcObject(npc);
 		var name = displayNpcName(obj);
@@ -340,7 +727,9 @@
 		var canGet = safeCall(function () { return P.can_get_pregnant(obj); }, false);
 		var canGive = safeCall(function () { return P.can_get_someone_pregnant(obj); }, false);
 		var pregnant = safeCall(function () { return P.is_pregnant(obj); }, false);
-		var fert = safeCall(function () { return P.fertility_today(obj); }, undefined);
+		var fert = safeCall(function () {
+			return model ? P.fertility_today(obj, openDay, false) : P.fertility_today(obj);
+		}, undefined);
 		if (fert === undefined) {
 			return wrapPanelHtml(
 				[L('无法读取该 NPC 的怀孕数据（临时 NPC 或人物数据缺失）。', 'Unable to read this NPC\'s pregnancy data (temporary NPC or missing character data).')],
@@ -369,34 +758,89 @@
 
 		var pcCanGet = safeCall(function () { return v.pc ? P.can_get_pregnant(v.pc) : false; }, false);
 		var pcCanGive = safeCall(function () { return v.pc ? P.can_get_someone_pregnant(v.pc) : false; }, false);
-		var pcFert = safeCall(function () { return v.pc ? P.fertility_today(v.pc) : undefined; }, undefined);
+		var pcFert = safeCall(function () {
+			if (!v.pc) return undefined;
+			return model ? P.fertility_today(v.pc, openDay, false) : P.fertility_today(v.pc);
+		}, undefined);
+		var pcDonorF;
+		if (model) {
+			pcDonorF = v.pc ? safeCall(function () { return overhaulDonorFactor(v.pc); }, undefined) : undefined;
+			if (typeof pcDonorF !== 'number' || !isFinite(pcDonorF)) pcDonorF = pcFert;
+		} else {
+			pcDonorF = pcFert;
+		}
 		var cm = condomMultiplierRange();
 
 		if (canGet && !pregnant) {
-			var cyc = safeCall(function () { return P.cycle_day(obj); }, 0);
-			var windowLabel = (cyc >= 8 && cyc <= 15) ? L('（易孕窗口）', ' (fertile window)') : '';
+			var cyc = safeCall(function () {
+				return model ? P.cycle_day(obj, openDay) : P.cycle_day(obj);
+			}, 0);
+			var windowLabel = (!model && cyc >= 8 && cyc <= 15) ? L('（易孕窗口）', ' (fertile window)') : '';
 			rows.push(L('周期：第 <b>', 'Cycle: day <b>') + cyc + L('</b> / 28 天', '</b> / 28') + windowLabel);
-			rows.push(L('今日受孕率（作为受体）：<b>', "Today's conception chance (as receiver): <b>") + fmtPct(fert) + '</b>');
+			if (model) {
+				rows.push(L('今日模型期望受孕率（作为受体）：<b>', "Today's model expected conception chance (as receiver): <b>") + fmtPct(fert) + '</b>');
+			} else {
+				rows.push(L('今日受孕率（作为受体）：<b>', "Today's conception chance (as receiver): <b>") + fmtPct(fert) + '</b>');
+			}
 			if (pcCanGive && typeof pcFert === 'number') {
-				var pcToNpc = pcFert * fert;
+				var pcToNpc, pcRange = null;
+				if (model) {
+					var pcDon = (typeof pcDonorF === 'number' && isFinite(pcDonorF)) ? pcDonorF : 1;
+					pcToNpc = safeCall(function () { return overhaulChance(obj, 1, pcDon); }, undefined);
+					if (typeof pcToNpc !== 'number' || !isFinite(pcToNpc)) pcToNpc = pcDon * fert;
+					pcRange = safeCall(function () { return overhaulCondomChanceRange(obj, pcDon); }, null);
+				} else {
+					pcToNpc = pcFert * fert;
+				}
 				rows.push(L('你内射 ', 'You inseminate ') + esc(name) + L('（无套）：<b>', ' (unprotected): <b>') + fmtPct(pcToNpc) + '</b>');
-				if (cm && pcToNpc > 0) {
-					rows.push(L('你戴避孕套时：<b>', 'When you wear a condom: <b>') + fmtPct(pcToNpc * cm.min) + ' ~ ' + fmtPct(pcToNpc * cm.max) + '</b>');
+				if (pcToNpc > 0) {
+					if (model && pcRange) {
+						rows.push(L('你戴避孕套时（模型估算）：<b>', 'When you wear a condom (model estimate): <b>') +
+							fmtPct(pcRange.min) + ' ~ ' + fmtPct(pcRange.max) + '</b>');
+					} else if (cm) {
+						rows.push(L('你戴避孕套时：<b>', 'When you wear a condom: <b>') +
+							fmtPct(pcToNpc * cm.min) + ' ~ ' + fmtPct(pcToNpc * cm.max) + '</b>');
+					}
 				}
 			}
-			var contraceptives = [];
-			if (safeCall(function () { return P.on_birth_control(obj); }, false)) contraceptives.push(L('口服避孕药', 'Oral contraceptives'));
-			if (safeCall(function () { return P.has_iud(obj); }, false)) contraceptives.push(L('宫内节育器 / 皮下埋植', 'IUD / implant'));
-			rows.push(L('避孕：', 'Contraception: ') + (contraceptives.length ? contraceptives.join(L('、', ', ')) : L('无', 'None')));
+			if (model) {
+				var npcLabels = overhaulContraceptionLabels(obj, v);
+				rows.push(L('避孕：', 'Contraception: ') + (npcLabels.length ? npcLabels.join(L('；', '; ')) : L('无', 'None')));
+			} else {
+				var contraceptives = [];
+				if (safeCall(function () { return P.on_birth_control(obj); }, false)) contraceptives.push(L('口服避孕药', 'Oral contraceptives'));
+				if (safeCall(function () { return P.has_iud(obj); }, false)) contraceptives.push(L('宫内节育器 / 皮下埋植', 'IUD / implant'));
+				rows.push(L('避孕：', 'Contraception: ') + (contraceptives.length ? contraceptives.join(L('、', ', ')) : L('无', 'None')));
+			}
 		}
 
 		if (canGive && !pregnant) {
-			rows.push(L('今日供体生育率：<b>', "Today's donor fertility: <b>") + fmtPct(fert) + '</b>');
+			var npcDonorF = model ? safeCall(function () { return overhaulDonorFactor(obj); }, undefined) : fert;
+			if (typeof npcDonorF !== 'number' || !isFinite(npcDonorF)) npcDonorF = fert;
+			rows.push(L('今日供体生育率：<b>', "Today's donor fertility: <b>") + fmtPct(npcDonorF) + '</b>');
 			if (pcCanGet && typeof pcFert === 'number') {
-				var npcToPc = fert * pcFert;
-				rows.push(esc(name) + L(' 内射你（无套）：<b>', ' inseminates you (unprotected): <b>') + fmtPct(npcToPc) + L('</b>（你今日受孕率 ', '</b> (your conception chance today: ') + fmtPct(pcFert) + L('）', ')'));
-				if (cm && npcToPc > 0) {
-					rows.push(L('戴避孕套时：<b>', 'When a condom is worn: <b>') + fmtPct(npcToPc * cm.min) + ' ~ ' + fmtPct(npcToPc * cm.max) + '</b>');
+				var npcToPc, npcRange = null;
+				if (model) {
+					var npcDon = (typeof npcDonorF === 'number' && isFinite(npcDonorF)) ? npcDonorF : 1;
+					npcToPc = safeCall(function () { return overhaulChance(v.pc, 1, npcDon); }, undefined);
+					if (typeof npcToPc !== 'number' || !isFinite(npcToPc)) npcToPc = npcDon * pcFert;
+					npcRange = safeCall(function () { return overhaulCondomChanceRange(v.pc, npcDon); }, null);
+				} else {
+					npcToPc = npcDonorF * pcFert;
+				}
+				var yourChanceLabel = model
+					? L('</b>（你当前周期模型受孕率 ', '</b> (your model expected conception chance: ')
+					: L('</b>（你今日受孕率 ', '</b> (your conception chance today: ');
+				rows.push(esc(name) + L(' 内射你（无套）：<b>', ' inseminates you (unprotected): <b>') +
+					fmtPct(npcToPc) + yourChanceLabel + fmtPct(pcFert) + L('）', ')'));
+				if (npcToPc > 0) {
+					if (model && npcRange) {
+						rows.push(L('戴避孕套时（模型估算）：<b>', 'When a condom is worn (model estimate): <b>') +
+							fmtPct(npcRange.min) + ' ~ ' + fmtPct(npcRange.max) + '</b>');
+					} else if (cm) {
+						rows.push(L('戴避孕套时：<b>', 'When a condom is worn: <b>') +
+							fmtPct(npcToPc * cm.min) + ' ~ ' + fmtPct(npcToPc * cm.max) + '</b>');
+					}
 				}
 			}
 			if (!canGet && safeCall(function () { return P.has_vasectomy(obj); }, false)) {
@@ -409,7 +853,18 @@
 			rows.push(L('生育率倍率：×', 'Fertility multiplier: ×') + mult + L('（难度选项）', ' (difficulty option)'));
 		}
 
-		var hint = L('基于当前周期、避孕状态与生育率设置计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。作弊显示可能剧透 NPC 的隐藏状态。', 'Calculated from the current cycle, contraception, and fertility settings. Actual check = donor fertility × receiver conception chance (then multiplied by the condom factor); both must pass separate rolls. Cheat display may spoil hidden NPC state.');
+		if (model) {
+			rows.push('<span class="cot-pregcheat-compat-note">' +
+				L('怀孕判定由 CoT-PregnancyOverhaul 接管（排卵周期 + 精子池，睡眠换日后结算）；上方为模型期望值。',
+					'Pregnancy checks are handled by CoT-PregnancyOverhaul (ovulation cycle + sperm pool, settled after sleep); values above are model expectations.') +
+				'</span>');
+		}
+
+		var hint = model
+			? L('由 CoT-PregnancyOverhaul 接管：内射只写入精子池，受孕在排卵日/次日与换日后按模型结算；避孕套阻隔与供体生育因子在注入时生效。作弊显示可能剧透 NPC 的隐藏状态。',
+				'Handled by CoT-PregnancyOverhaul: insemination only fills the sperm pool and conception is settled after sleep around ovulation; condom barriers and donor fertility apply at injection time. Cheat display may spoil hidden NPC state.')
+			: L('基于当前周期、避孕状态与生育率设置计算。实际判定 = 供体生育率 × 受体受孕率（再乘避孕套系数），两者需分别通过骰点。作弊显示可能剧透 NPC 的隐藏状态。',
+				'Calculated from the current cycle, contraception, and fertility settings. Actual check = donor fertility × receiver conception chance (then multiplied by the condom factor); both must pass separate rolls. Cheat display may spoil hidden NPC state.');
 		return wrapPanelHtml(rows, hint, title, 'npc');
 	}
 
@@ -448,6 +903,11 @@
 			condomItem: undefined,
 			shortCircuit: false,
 			delegated: false,
+			overhaul: false,
+			overhaulConception: false,
+			injection: null,
+			spermTotalBefore: undefined,
+			spermTotalAfter: undefined,
 			result: undefined,
 			reasons: [],
 			at: Date.now()
@@ -478,18 +938,235 @@
 		try {
 			info.donorName = nameOf(info.donor);
 			info.receiverName = nameOf(info.receiver);
-			info.reasons = collectReasons(info);
+			info.reasons = info.overhaul ? [] : collectReasons(info);
+			if (info.pcInvolved == null) {
+				var dk = canonicalPersonName(info.donor);
+				var rk = canonicalPersonName(info.receiver);
+				info.pcInvolved = (dk === 'PC' || rk === 'PC');
+			}
 			S.pending.push(info);
-			if (S.pending.length > 8) S.pending.splice(0, S.pending.length - 8);
+			// 超出上限时优先丢弃非 PC 相关记录，保证 PC 自身的受孕/注入通知不被
+			// 同批后台 NPC 挤掉。
+			while (S.pending.length > 8) {
+				var dropIdx = 0;
+				for (var i = 0; i < S.pending.length; i++) {
+					if (!S.pending[i] || !S.pending[i].pcInvolved) { dropIdx = i; break; }
+				}
+				S.pending.splice(dropIdx, 1);
+			}
 		} catch (e) {
 			logError(e);
 		}
 	}
 
-	function wrapPregnancy() {
-		if (S.wrapOk) return true;
-		var P;
-		try { P = setup.Pregnancy; } catch (e) { P = null; }
+	function readOverhaulSpermTotal(api, target) {
+		if (!api || typeof api.getState !== 'function' || typeof api.totalSperm !== 'function') return 0;
+		var st = safeCall(function () { return api.getState(target); }, null);
+		if (!st) return 0;
+		var total = safeCall(function () { return api.totalSperm(st.spermPool); }, 0);
+		return (typeof total === 'number' && isFinite(total)) ? total : 0;
+	}
+
+	function readOverhaulInjectionSnapshot(api, target) {
+		if (!api || typeof api.getState !== 'function') return null;
+		var st = safeCall(function () { return api.getState(target); }, null);
+		if (!st || !st.lastInjection || typeof st.lastInjection !== 'object') return null;
+		return safeCall(function () { return JSON.stringify(st.lastInjection); }, null);
+	}
+
+	// Overhaul 接管判定后，在其 inseminated 外层做一次只读代理：
+	// 调用前读取受体精子池/上次注入，调用后对比，记录本次注入的有效精子量、
+	// 避孕套与破套/杀精/多次射精系数。绝不改变返回值和调用参数。
+	function installOverhaulInseminatedObserver() {
+		var P = getPregnancyModule();
+		if (!P || typeof P.inseminated !== 'function') return false;
+		var current = P.inseminated;
+		if (current.__cotPregCheatOverhaulObserver) return true;
+		var wrapped = function (donor, receiver) {
+			// 第三方 Mod 可能在本观察包装外再包一层；同一调用链只由最外层记录一次。
+			if (S.overhaulInseminatedDepth > 0) {
+				return current.apply(this, arguments);
+			}
+			S.overhaulInseminatedDepth++;
+			try {
+				var liveApi = overhaulApi();
+				var beforeTotal = readOverhaulSpermTotal(liveApi, receiver);
+				var beforeSnap = readOverhaulInjectionSnapshot(liveApi, receiver);
+				var result = current.apply(this, arguments);
+				try {
+					var afterTotal = readOverhaulSpermTotal(liveApi, receiver);
+					var afterSnap = readOverhaulInjectionSnapshot(liveApi, receiver);
+					var changed = (afterTotal > beforeTotal) || (afterSnap !== beforeSnap);
+					var info = makeRollInfo(donor, receiver);
+					info.overhaul = true;
+					info.result = false; // Overhaul 不在内射时即时判定
+					info.spermTotalBefore = beforeTotal;
+					info.spermTotalAfter = afterTotal;
+					info.donorKey = canonicalPersonName(donor);
+					info.receiverKey = canonicalPersonName(receiver);
+					info.pcInvolved = (info.donorKey === 'PC' || info.receiverKey === 'PC');
+					if (changed) {
+						var st = safeCall(function () {
+							return (liveApi && typeof liveApi.getState === 'function') ? liveApi.getState(receiver) : null;
+						}, null);
+						var inj = (st && st.lastInjection && typeof st.lastInjection === 'object') ? st.lastInjection : null;
+						info.injection = {
+							injected: true,
+							amount: inj ? inj.amount : undefined,
+							condom: (inj && inj.condom) || null,
+							condomBroken: !!(inj && inj.condomBroken),
+							barrierMultiplier: inj ? inj.barrierMultiplier : undefined,
+							ejaculationMultiplier: inj ? inj.ejaculationMultiplier : undefined,
+							spermicide: !!(inj && inj.spermicide)
+						};
+						markOverhaulLiveEncounter(donor, receiver);
+					} else {
+						info.injection = { injected: false };
+					}
+					enqueueRoll(info);
+				} catch (e) {
+					logError(e);
+				}
+				return result;
+			} finally {
+				S.overhaulInseminatedDepth = Math.max(0, S.overhaulInseminatedDepth - 1);
+			}
+		};
+		wrapped.__cotPregCheatOverhaulObserver = true;
+		P.inseminated = wrapped;
+		return true;
+	}
+
+	// 标记 daily_tick 的换日结算期间，辅助识别来自 Overhaul 结算的受孕调用。
+	function installOverhaulSettlementMarker() {
+		var P = getPregnancyModule();
+		if (!P || typeof P.daily_tick !== 'function') return false;
+		var current = P.daily_tick;
+		if (current.__cotPregCheatOverhaulSettlingMarker) return true;
+		var wrapped = function () {
+			S.overhaulSettlingDepth++;
+			try {
+				return current.apply(this, arguments);
+			} finally {
+				S.overhaulSettlingDepth = Math.max(0, S.overhaulSettlingDepth - 1);
+			}
+		};
+		wrapped.__cotPregCheatOverhaulSettlingMarker = true;
+		P.daily_tick = wrapped;
+		return true;
+	}
+
+	// 仅监听真正来自 Overhaul 结算的真实受孕（wasPregnant=false → nowPregnant=true，
+	// 且调用前状态存在匹配供体的存活精子与有效卵子窗口），并过滤纯后台 NPC。
+	function installOverhaulInitiateObserver() {
+		var P = getPregnancyModule();
+		if (!P || typeof P.initiate_pregnancy !== 'function') return false;
+		var current = P.initiate_pregnancy;
+		if (current.__cotPregCheatOverhaulConceptionObserver) return true;
+		var wrapped = function (donor, receiver) {
+			if (S.overhaulInitiateDepth > 0) {
+				return current.apply(this, arguments);
+			}
+			S.overhaulInitiateDepth++;
+			try {
+				var liveApi = overhaulApi();
+				var Pmod = getPregnancyModule();
+				var v = vars();
+				var wasPregnant = safeCall(function () {
+					return !!(Pmod && Pmod.is_pregnant(receiver));
+				}, false);
+				var donorKey = canonicalPersonName(donor);
+				var receiverKey = canonicalPersonName(receiver);
+				var preSt = safeCall(function () {
+					return (liveApi && typeof liveApi.getState === 'function') ? liveApi.getState(receiver) : null;
+				}, null);
+				var spermMatch = !wasPregnant && overhaulHasDonorSperm(preSt, donorKey);
+				var eggActive = spermMatch && overhaulEggActiveInState(preSt, v);
+				var inSettlement = S.overhaulSettlingDepth > 0;
+				var qualifying = spermMatch &&
+					(eggActive || (inSettlement && preSt && typeof preSt.ovulationDay === 'number'));
+				var result = current.apply(this, arguments);
+				try {
+					if (!wasPregnant && qualifying) {
+						var nowPregnant = safeCall(function () {
+							return !!(Pmod && Pmod.is_pregnant(receiver));
+						}, false);
+						if (nowPregnant && shouldNotifyOverhaulConception(donorKey, receiverKey)) {
+							var info = makeRollInfo(donor, receiver);
+							info.overhaul = true;
+							info.overhaulConception = true;
+							info.result = true;
+							info.donorKey = donorKey;
+							info.receiverKey = receiverKey;
+							info.pcInvolved = (donorKey === 'PC' || receiverKey === 'PC');
+							enqueueRoll(info);
+						}
+					}
+				} catch (e) {
+					logError(e);
+				}
+				return result;
+			} finally {
+				S.overhaulInitiateDepth = Math.max(0, S.overhaulInitiateDepth - 1);
+			}
+		};
+		wrapped.__cotPregCheatOverhaulConceptionObserver = true;
+		P.initiate_pregnancy = wrapped;
+		return true;
+	}
+
+	function clearPendingState() {
+		S.pending.length = 0;
+		S.lastRoll = null;
+		S.overhaulLiveReceivers = {};
+		S.overhaulLivePairs = {};
+	}
+
+	// SugarCube 2 的 Engine.play 每次都会深拷贝 State.variables（V 引用变化），
+	// 不能仅凭 V !== 上次引用清空判定框。切档/回档优先依靠 Save.onLoad、
+	// :storyinit/:enginerestart 与 State.turns / gameday 回退来识别；正常前进段落
+	// 的 turns 只会增加、gameday 不会倒退，因此不会误清链接回调中刚入队的记录。
+	function syncSaveState() {
+		var turns = safeCall(function () {
+			if (typeof State !== 'undefined' && State &&
+				typeof State.turns === 'number' && isFinite(State.turns)) return State.turns;
+			return undefined;
+		}, undefined);
+		if (typeof turns === 'number' && isFinite(turns)) {
+			if (typeof S.lastTurns === 'number' && isFinite(S.lastTurns) && turns < S.lastTurns) {
+				clearPendingState();
+			}
+			S.lastTurns = turns;
+		}
+		var v = vars();
+		if (!v) return;
+		if (typeof v.gameday === 'number' && isFinite(v.gameday)) {
+			if (typeof S.lastGameday === 'number' && isFinite(S.lastGameday) &&
+				v.gameday < S.lastGameday) {
+				clearPendingState();
+			}
+			S.lastGameday = v.gameday;
+		}
+	}
+
+	function installSaveHooks() {
+		if (S.saveHooked) return true;
+		var saveObj = safeCall(function () {
+			return (typeof Save !== 'undefined') ? Save : ((window && window.Save) ? window.Save : null);
+		}, null);
+		if (!saveObj || !saveObj.onLoad || typeof saveObj.onLoad.add !== 'function') return false;
+		try {
+			saveObj.onLoad.add(function () { clearPendingState(); });
+			S.saveHooked = true;
+			return true;
+		} catch (e) {
+			logError(e);
+			return false;
+		}
+	}
+
+	function wrapVanillaPregnancy() {
+		var P = getPregnancyModule();
 		if (!P || typeof P.will_become_pregnant !== 'function' || typeof P.inseminated !== 'function') {
 			return false;
 		}
@@ -551,7 +1228,12 @@
 			return info.result;
 		}
 
-		P.will_become_pregnant = function (donor, receiver) {
+		function cheatWillWrapper(donor, receiver) {
+			// 若 Overhaul 之后接管了 will_become_pregnant，而外部仍持有本包装的旧引用，
+			// 不再按原版逻辑掷骰，直接把调用交给当前接管者。
+			if (overhaulActive() && P.will_become_pregnant !== cheatWillWrapper) {
+				return P.will_become_pregnant.apply(this, arguments);
+			}
 			var info = makeRollInfo(donor, receiver);
 			S.lastRoll = info;
 
@@ -564,9 +1246,14 @@
 			}
 
 			return simulate(this, info);
-		};
+		}
+		P.will_become_pregnant = cheatWillWrapper;
 
-		P.inseminated = function (donor, receiver) {
+		function cheatInseminatedWrapper(donor, receiver) {
+			if (overhaulActive() && P.inseminated !== cheatInseminatedWrapper) {
+				// 旧引用：交给当前 Overhaul 链路（其中包含本 Mod 的观察包装）。
+				return P.inseminated.apply(this, arguments);
+			}
 			S.lastRoll = null;
 			var result;
 			try {
@@ -581,10 +1268,33 @@
 				}
 			}
 			return result;
-		};
+		}
+		P.inseminated = cheatInseminatedWrapper;
 
+		S.mode = 'vanilla';
 		S.wrapOk = true;
 		return true;
+	}
+
+	function ensurePregnancyIntegration() {
+		var P = getPregnancyModule();
+		if (!P || typeof P.will_become_pregnant !== 'function' || typeof P.inseminated !== 'function') {
+			return false;
+		}
+		if (overhaulActive()) {
+			S.mode = 'overhaul';
+			installOverhaulSettlementMarker();
+			installOverhaulInseminatedObserver();
+			installOverhaulInitiateObserver();
+			S.wrapOk = true;
+			return true;
+		}
+		if (S.mode === 'overhaul') S.mode = 'vanilla';
+		return wrapVanillaPregnancy();
+	}
+
+	function wrapPregnancy() {
+		return ensurePregnancyIntegration();
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -609,7 +1319,60 @@
 		return key;
 	}
 
+	function buildOverhaulEntryHtml(info) {
+		var html = '<div class="cot-pregcheat-roll-entry cot-pregcheat-overhaul-entry">';
+		html += '<div class="cot-pregcheat-roll-line">' + L('供体：', 'Donor: ') + '<b>' + esc(info.donorName) + '</b> · ' +
+			L('受体：', 'Receiver: ') + '<b>' + esc(info.receiverName) + '</b></div>';
+
+		if (info.overhaulConception) {
+			html += '<div class="cot-pregcheat-roll-line">' +
+				L('换日结算：已受孕（供体 ', 'Overnight settlement: conceived (donor ') +
+				'<b>' + esc(info.donorName) + '</b>' + L(' → 受体 ', ' → receiver ') +
+				'<b>' + esc(info.receiverName) + '</b>' + L('）。', ').') + '</div>';
+			html += '<div class="cot-pregcheat-roll-line">' + L('结果：', 'Result: ') +
+				'<b class="cot-pregcheat-pass">' + L('怀孕', 'Pregnant') + '</b></div>';
+			return html + '</div>';
+		}
+
+		html += '<div class="cot-pregcheat-roll-line">' +
+			L('怀孕判定由 CoT-PregnancyOverhaul 接管（排卵周期 + 精子池，睡眠换日后结算）。',
+				'Pregnancy checks are handled by CoT-PregnancyOverhaul (ovulation cycle + sperm pool, settled overnight).') + '</div>';
+
+		var inj = info.injection || {};
+		if (inj.injected) {
+			var detail = L('已注入有效精子量：<b>', 'Effective sperm injected: <b>') + fmtAmount(inj.amount) + '</b>';
+			var notes = [];
+			if (inj.condom) {
+				var cname = esc(condomDisplayName(inj.condom));
+				if (inj.condomBroken) {
+					notes.push(cname + L('（已破裂，不套用阻隔）', ' (broken, barrier not applied)'));
+				} else {
+					notes.push(cname + ' ×' + fmtMult(inj.barrierMultiplier));
+				}
+			}
+			if (inj.spermicide) notes.push(L('含杀精剂', 'spermicide'));
+			if (typeof inj.ejaculationMultiplier === 'number' &&
+				Math.abs(inj.ejaculationMultiplier - 1) > 1e-9) {
+				notes.push(L('多次射精 ×', 'multiple ejaculation ×') + fmtMult(inj.ejaculationMultiplier));
+			}
+			if (notes.length) detail += L('（', ' (') + notes.join(L('；', '; ')) + L('）', ')');
+			html += '<div class="cot-pregcheat-roll-line">' + detail + '</div>';
+		} else {
+			html += '<div class="cot-pregcheat-roll-line">' +
+				L('本次未注入有效精子（可能因已怀孕、不孕、结扎、怀孕内容关闭或避孕套系数为 0）。',
+					'No effective sperm was injected (possible reasons: already pregnant, infertile, vasectomy, pregnancy content off, or a zero condom multiplier).') + '</div>';
+		}
+		if (typeof info.spermTotalAfter === 'number' && isFinite(info.spermTotalAfter)) {
+			html += '<div class="cot-pregcheat-roll-line">' +
+				L('受体精子池总量：<b>', 'Receiver sperm pool total: <b>') + fmtAmount(info.spermTotalAfter) + '</b></div>';
+		}
+		html += '<div class="cot-pregcheat-roll-line">' +
+			L('结果：本次不即时判定，由换日结算决定。', 'Result: no immediate check; conception is decided by the overnight settlement.') + '</div>';
+		return html + '</div>';
+	}
+
 	function buildRollEntryHtml(info) {
+		if (info.overhaul) return buildOverhaulEntryHtml(info);
 		var html = '<div class="cot-pregcheat-roll-entry">';
 		html += '<div class="cot-pregcheat-roll-line">' + L('供体：', 'Donor: ') + '<b>' + esc(info.donorName) + '</b> · ' + L('受体：', 'Receiver: ') + '<b>' + esc(info.receiverName) + '</b></div>';
 
@@ -649,12 +1412,22 @@
 	}
 
 	function buildRollBoxHtml(infos) {
+		var hasOverhaul = false;
+		for (var k = 0; k < infos.length; k++) {
+			if (infos[k] && infos[k].overhaul) { hasOverhaul = true; break; }
+		}
 		var html = '<div class="cot-pregcheat-roll" id="cot-pregcheat-roll">';
 		html += '<div class="cot-pregcheat-roll-title">' + L('怀孕判定', 'Pregnancy Check') + ' <span class="cot-pregcheat-badge">' + L('作弊', 'Cheat') + '</span></div>';
 		for (var i = 0; i < infos.length; i++) {
 			html += buildRollEntryHtml(infos[i]);
 		}
-		html += '<div class="cot-pregcheat-hint">' + L('每个内射事件触发一次怀孕判定。仅在开启作弊、开启怀孕内容且作弊选项开启时显示。', 'Each insemination event triggers one pregnancy check. Shown only when cheats, pregnancy content, and the cheat option are all enabled.') + '</div>';
+		html += '<div class="cot-pregcheat-hint">' +
+			(hasOverhaul
+				? L('CoT-PregnancyOverhaul 已接管判定：内射只写入精子池，受孕在排卵窗口内由换日结算实现；本框仅显示注入与结算结果。仅在开启作弊、开启怀孕内容且作弊选项开启时显示。',
+					'CoT-PregnancyOverhaul has taken over checks: insemination only fills the sperm pool and conception is decided by overnight settlement within the ovulation window; this box only displays injection and settlement outcomes. Shown only when cheats, pregnancy content, and the cheat option are all enabled.')
+				: L('每个内射事件触发一次怀孕判定。仅在开启作弊、开启怀孕内容且作弊选项开启时显示。',
+					'Each insemination event triggers one pregnancy check. Shown only when cheats, pregnancy content, and the cheat option are all enabled.')) +
+			'</div>';
 		return html + '</div>';
 	}
 
@@ -671,6 +1444,14 @@
 		var holder = document.createElement('div');
 		holder.innerHTML = html;
 		while (holder.firstChild) host.appendChild(holder.firstChild);
+	}
+
+	function removeCheatPanelsIn(container) {
+		if (!container || typeof container.querySelectorAll !== 'function') return;
+		var nodes = container.querySelectorAll('.cot-pregcheat-panel');
+		for (var i = nodes.length - 1; i >= 0; i--) {
+			if (nodes[i] && nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
+		}
 	}
 
 	function onToggleChange(ev) {
@@ -737,9 +1518,14 @@
 	}
 
 	function scan() {
-		if (!cheatsOn()) return;
+		syncSaveState();
+		safeCall(ensurePregnancyIntegration);
 		var root = document.getElementById('ui-dialog');
 		if (!root) return;
+		if (!cheatsOn()) {
+			removeCheatPanelsIn(root);
+			return;
+		}
 		injectPanel(root);
 		injectCheatToggle(root);
 		injectNpcPanel(root);
@@ -998,10 +1784,20 @@
 		var jq = window.jQuery;
 		if (!jq) return;
 		S.contentHooked = true;
+		jq(document).on(':storyinit', function () {
+			clearPendingState();
+		});
+		jq(document).on(':enginerestart', function () {
+			clearPendingState();
+		});
 		jq(document).on(':storyready', function () {
+			syncSaveState();
+			safeCall(ensurePregnancyIntegration);
 			safeCall(ensureZeroFeelContent);
 		});
 		jq(document).on(':passageinit', function (ev) {
+			syncSaveState();
+			safeCall(ensurePregnancyIntegration);
 			safeCall(function () {
 				var p = ev && ev.passage;
 				if (p && p.title === ENCOUNTER_ACTS_PASSAGE) patchNaturePrevailsExemption(p);
@@ -1009,6 +1805,8 @@
 			});
 		});
 		jq(document).on(':passagestart', function (ev) {
+			syncSaveState();
+			safeCall(ensurePregnancyIntegration);
 			safeCall(function () {
 				var p = ev && ev.passage;
 				if (p && p.title === ENCOUNTER_ACTS_PASSAGE) patchNaturePrevailsExemption(p);
@@ -1025,6 +1823,8 @@
 		if (!jq) return;
 		jq(document).on(':passagerender', function (ev) {
 			try {
+				syncSaveState();
+				safeCall(ensurePregnancyIntegration);
 				if (!S.pending.length) return;
 				var infos = S.pending.splice(0);
 				if (!shouldShowRoll()) return;
@@ -1042,6 +1842,8 @@
 		if (S.initialized) return true;
 		if (typeof setup === 'undefined' || !setup || !setup.Pregnancy) return false;
 		S.initialized = true;
+		syncSaveState();
+		safeCall(installSaveHooks);
 		S.wrapOk = wrapPregnancy();
 		installObserver();
 		safeCall(installContentHooks);
@@ -1062,6 +1864,7 @@
 		injectPanel: function (root) { safeCall(function () { injectPanel(root); }); },
 		injectCheatToggle: function (root) { safeCall(function () { injectCheatToggle(root); }); },
 		wrapPregnancy: function () { return safeCall(wrapPregnancy, false); },
+		isOverhaulActive: function () { return safeCall(overhaulActive, false); },
 		zeroFeelCondomKey: ZERO_FEEL_CONDOM.key,
 		ensureContent: function () { return safeCall(ensureZeroFeelContent, false); },
 		patchNaturePrevailsExemption: function (passage) {
@@ -1099,4 +1902,24 @@
 	} catch (e) {
 		logError(e);
 	}
+
+	// 脚本拼接顺序或 init 时机不同（如 Overhaul 在 setup.Pregnancy 就绪后才完成包装），
+	// 在启动后补几次轻量对账，确保最终收敛到 Overhaul 只读集成模式。
+	function scheduleIntegrationRetries() {
+		var delays = [0, 100, 400];
+		for (var i = 0; i < delays.length; i++) {
+			(function (delay) {
+				try {
+					setTimeout(function () {
+						safeCall(function () {
+							syncSaveState();
+							installSaveHooks();
+							ensurePregnancyIntegration();
+						});
+					}, delay);
+				} catch (ignore) {}
+			})(delays[i]);
+		}
+	}
+	safeCall(scheduleIntegrationRetries);
 })();
