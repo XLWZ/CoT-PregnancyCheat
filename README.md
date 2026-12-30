@@ -117,7 +117,7 @@
 
 1. 启动游戏（本 Mod 基于 `CourseOfTemptation-ModLoader-v0.8.5e-2.101.1` 开发与测试）。
 2. 打开 **Mod 管理器**（游戏界面左下角按钮，也可尝试快捷键 `Ctrl+M` / `Alt+M`）。
-3. 选择压缩包 `CoT-PregnancyCheat-v1.3.0.zip`，点击 **添加旁加载Mod**，确认提示成功。
+3. 选择压缩包 `CoT-PregnancyCheat-v1.4.0.zip`，点击 **添加旁加载Mod**，确认提示成功。
 4. 点击 **重新载入** 刷新页面，使 Mod 生效。
 
 > **卸载**：在 Mod 管理器中移除该旁加载 Mod，随后点击 **重新载入** 即可。
@@ -151,7 +151,7 @@
 
 ### 更新记录
 
-- **`dev`（未发版）**
+- **`v1.4.0`**
   - 新增对 **CoT-PregnancyOverhaul v1.0.0** 的自动兼容：两种加载顺序均收敛至只读集成模式，人物/NPC 面板展示模型期望与真实精子批次避孕套区间，判定框支持精子注入与换日结算受孕显示（过滤纯后台 NPC、优先保留 PC 通知），两套面板与开关完全独立共存，切档自动清理内存暂存状态。未安装 Overhaul 时行为不变。
 - **`v1.3.0`**
   - 成人商店 Sticky Steve's 上架新避孕套「无感™避孕套」（主要属性与超薄避孕套一致，破套率 85%）。
@@ -200,16 +200,16 @@ npm run package   # 需要 python3；按 boot.json 输出 dist/CoT-PregnancyChea
 #### GitHub Actions（CI / Release）
 
 - **CI**（`.github/workflows/ci.yml`）：推送到 `master`、提交 Pull Request 或手动触发时，在 Node 22 / 24 上运行单元测试，并使用 Python 3.12 按 `boot.json` 打包构建产物上传。
-- **Release**（`.github/workflows/release.yml`）：推送形如 `v1.3.0` 的标签（或手动触发并指定标签）时，在 Node 24 上运行测试、校验标签与 `boot.json` 中的 `version` 一致，随后打包并创建附带 `CoT-PregnancyCheat-v<版本>.zip` 的 GitHub Release。
+- **Release**（`.github/workflows/release.yml`）：推送形如 `v1.4.0` 的标签（或手动触发并指定标签）时，在 Node 24 上运行测试、校验标签与 `boot.json` 中的 `version` 一致，随后打包并创建附带 `CoT-PregnancyCheat-v<版本>.zip` 的 GitHub Release。
 
-> **发版流程**：同步更新 `boot.json`、`package.json`、`src/pregnancy-cheat.js` 与 `README.md` 中的版本号并提交，随后创建并推送对应标签，例如：`git tag v1.3.0 && git push origin v1.3.0`。
+> **发版流程**：同步更新 `boot.json`、`package.json`、`src/pregnancy-cheat.js` 与 `README.md` 中的版本号并提交，随后创建并推送对应标签，例如：`git tag v1.4.0 && git push origin v1.4.0`。
 
 #### 开发者控制台接口
 
 Mod 加载后会在全局暴露 `window.COTPregCheat` 便于浏览器控制台调试（防重入标志为 `window.__cotPregnancyCheatLoaded`）：
 
 ```js
-window.COTPregCheat.version                        // '1.3.0'
+window.COTPregCheat.version                        // '1.4.0'
 window.COTPregCheat.state                          // 内部状态（mode / pending / lastRoll / content 等）
 window.COTPregCheat.state.mode                     // 'vanilla'（独立运行）或 'overhaul'（Overhaul 只读集成）
 window.COTPregCheat.shouldShowRoll()               // 当前是否应显示判定框
@@ -343,7 +343,7 @@ This mod automatically detects **CoT-PregnancyOverhaul** via `window.CoTPregnanc
 
 1. Launch the game (developed and tested on `CourseOfTemptation-ModLoader-v0.8.5e-2.101.1`).
 2. Open the **Mod Manager** (button in the lower-left corner, or try `Ctrl+M` / `Alt+M`).
-3. Select `CoT-PregnancyCheat-v1.3.0.zip`, click **Add Sideloaded Mod**, and confirm success.
+3. Select `CoT-PregnancyCheat-v1.4.0.zip`, click **Add Sideloaded Mod**, and confirm success.
 4. Click **Reload** to activate the mod.
 
 > **Uninstall**: Remove the sideloaded mod in the Mod Manager, then click **Reload**.
@@ -377,7 +377,7 @@ This mod automatically detects **CoT-PregnancyOverhaul** via `window.CoTPregnanc
 
 ### Changelog
 
-- **`dev` (unreleased)**
+- **`v1.4.0`**
   - Added automatic compatibility with **CoT-PregnancyOverhaul v1.0.0**: both load orders converge to a read-only integration mode; panels display model expectations and real sperm-batch condom ranges; check boxes display effective sperm injection and overnight-settlement conception notices (filtering unrelated background NPCs and prioritizing PC notices); both UI layers and toggles coexist independently; slot switches clear transient in-memory state. Standalone behavior is unchanged.
 - **`v1.3.0`**
   - Added **Zero-Feel™ Condoms** to Sticky Steve's (main stats match Ultra Thin Condoms, 85% break rate).
@@ -426,16 +426,16 @@ npm run package   # Requires python3; outputs dist/CoT-PregnancyCheat-v<version>
 #### GitHub Actions (CI / Release)
 
 - **CI** (`.github/workflows/ci.yml`): On pushes to `master`, pull requests, or manual dispatch, runs unit tests on Node 22 and 24 and builds the mod archive with Python 3.12 from `boot.json`, uploading it as a build artifact.
-- **Release** (`.github/workflows/release.yml`): On pushes of a `v*` tag such as `v1.3.0` (or manual dispatch with a tag), runs tests on Node 24, verifies the tag matches `version` in `boot.json`, packages the archive, and publishes a GitHub Release with `CoT-PregnancyCheat-v<version>.zip` attached.
+- **Release** (`.github/workflows/release.yml`): On pushes of a `v*` tag such as `v1.4.0` (or manual dispatch with a tag), runs tests on Node 24, verifies the tag matches `version` in `boot.json`, packages the archive, and publishes a GitHub Release with `CoT-PregnancyCheat-v<version>.zip` attached.
 
-> **Releasing a new version**: Sync the version in `boot.json`, `package.json`, `src/pregnancy-cheat.js`, and `README.md`, commit, then create and push the matching tag — e.g., `git tag v1.3.0 && git push origin v1.3.0`.
+> **Releasing a new version**: Sync the version in `boot.json`, `package.json`, `src/pregnancy-cheat.js`, and `README.md`, commit, then create and push the matching tag — e.g., `git tag v1.4.0 && git push origin v1.4.0`.
 
 #### Developer Console Interface
 
 Once loaded, `window.COTPregCheat` is exposed for browser-console inspection (double-load guard: `window.__cotPregnancyCheatLoaded`):
 
 ```js
-window.COTPregCheat.version                        // '1.3.0'
+window.COTPregCheat.version                        // '1.4.0'
 window.COTPregCheat.state                          // Internal state (mode / pending / lastRoll / content, etc.)
 window.COTPregCheat.state.mode                     // 'vanilla' (standalone) or 'overhaul' (Overhaul integration)
 window.COTPregCheat.shouldShowRoll()               // Whether the check box should currently be shown
