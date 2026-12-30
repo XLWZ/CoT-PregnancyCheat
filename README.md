@@ -54,6 +54,12 @@
    检测到 **ModI18N** 已加载时界面显示中文；未加载 ModI18N（例如英文原版游戏）时，
    所有面板、判定框与作弊选项均自动显示英文。
 
+6. **与 CoT-PregnancyOverhaul 自动兼容**
+   检测到 **CoT-PregnancyOverhaul** 已接管 `setup.Pregnancy` 时，自动切换为只读集成模式：
+   不参与原版即时判定/排卵周期模型的竞争，人物面板改为展示 Overhaul 模型期望值，并在
+   判定框显示本次有效精子注入与换日结算受孕结果。两种加载顺序都可用；未安装 Overhaul
+   时完全保持原有行为。
+
 ### 安装
 
 1. 打开游戏（本 Mod 基于 CourseOfTemptation-ModLoader-v0.8.5e-2.101.1 开发与测试）。
@@ -72,6 +78,8 @@
   Zero-Feel™ Condoms（ModI18N 中文界面显示「无感™避孕套」）。
 - 关闭判定显示：Options → **Cheat** → Pregnancy Debug 取消勾选。
   （该开关是存档变量 $optpregrolldebug，未设置时默认开启。）
+- 同时安装 CoT-PregnancyOverhaul 时，Overhaul 另有独立的 **Pregnancy Overhaul Debug**
+  开关（存档变量 `$optpregoverhauldebug`）控制其生理状态面板；两个开关互不影响。
 
 ### 兼容性与说明
 
@@ -81,6 +89,38 @@
   setup.Pregnancy.will_become_pregnant 的判定逻辑与 State.random() 消耗顺序，只把数值记录下来用于显示。
 - 如果检测到其他 Mod 已经改写了 will_become_pregnant，本 Mod 会退化为
   「代理调用 + 只显示结果」，不会强行覆盖对方的判定逻辑。
+- **与 CoT-PregnancyOverhaul 的兼容行为**（通过 `window.CoTPregnancyOverhaul` 与
+  `setup.Pregnancy.__cotPregOverhaulWrapped` 等特征自动识别）：
+  - 无论加载顺序是 Cheat 在前还是 Overhaul 在前，最终都收敛到同一只读集成模式：
+    Cheat 不再包装/复刻 `will_become_pregnant`（保留 Overhaul 的恒 `false` 与换日结算），
+    也不覆盖 Overhaul 的 `inseminated`；仅在 `inseminated` 外层对比精子池/上次注入记录，
+    读取本次有效精子量、避孕套阻隔/破套、杀精涂层与多次射精系数，并监听
+    `initiate_pregnancy` 显示换日结算后的受孕事件。受孕观察只在“调用前未孕 → 调用后怀孕”
+    且调用前 Overhaul 状态存在匹配供体的存活精子与有效卵子窗口时记录；纯后台
+    `simulate_npc_sex` 的未在场观测 NPC 会被过滤，只显示 `PC` 相关或本局经现场
+    `inseminated` 观测过的受体/配对，避免刷屏及挤掉 PC 通知。
+  - Cheat 的人物/NPC 面板改用 Overhaul 的 `fertility_today(pc, day, false)`、
+    `getContraception`、`expectedCycleProbability`、`is_fertile(donor, true)` 等 API
+    计算模型期望值。避孕套区间改为遍历 `setup.miscitems` 中所有避孕套、按 Overhaul 的
+    真实精子批次模型逐个计算后取 `[min, max]`：批次初始量
+    `S0 = BASE_SPERM × 供体因子 × 阻隔 ×（杀精套 ? SPERMICIDE_INITIAL_MULT : 1）`，
+    每日存活率 `DAILY_SURVIVAL ×（杀精套 ? SPERMICIDE_DECAY_MULT : 1）`，低于
+    `MIN_SPERM` 的批次跳过，卵子端按 `K_BASE × viability × ageFert × opt × factor` 计算。
+    因此杀精套的初始 ×0.5、每日衰减再 ×0.5 与 `MIN_SPERM` 截断都会计入（周期第 12 天
+    下界约 0.16%，而不再是仅按阻隔估算的 0.61%）。
+  - 两套 UI/开关完全独立：面板类名/ID 分别为 `.cot-pregcheat-*` 与 `.cot-pregov-*`，
+    开关变量分别为 `$optpregrolldebug` 与 `$optpregoverhauldebug`，重复扫描不会互相覆盖或
+    重复注入。Cheat 判定框、Overhaul 生理状态卡片可同时显示。
+  - **无感™避孕套**与 **Nature Prevails 豁免**不受影响：Overhaul 会在精子注入时动态读取
+    `setup.miscitems` 中的 `fertilityMultiplier`（0.05），Cheat 对 `EncounterActs` 的条件
+    修补照常生效。
+  - 切档/新开档时，Cheat 优先通过 SugarCube 的 `Save.onLoad.add`、`:storyinit`、
+    `:enginerestart` 清空内存 pending、上次判定与现场内射观测记录，并用
+    `State.turns` 倒退 / `gameday` 倒退作为回档兜底；**不会**仅因 SugarCube 每次
+    `Engine.play` 深拷贝 `State.variables`（`V` 引用变化）而误清刚入队的判定框。Overhaul 的
+    持久化状态位于 `V.cotPregOverhaul`，随存档切换。
+  - 未安装 Overhaul 时，本 Mod 保持原有 `will_become_pregnant`/`inseminated` 包装路径与全部
+    原有功能。
 - 本 Mod 通过包装 setup.Pregnancy 的相关函数、监听 SugarCube 的 :passagerender 事件显示判定；
   「自然至上」豁免则在运行时修补 EncounterActs：只在该 passage 的原有条件后追加一个
   `_doer.condom isnot "zero-feel™ condom"` 判断，原版惩罚文本、破套提示与怀孕判定逻辑保持不变。
@@ -99,6 +139,9 @@
 
 ### 更新记录
 
+- dev（未发版）：新增对 CoT-PregnancyOverhaul v1.0.0 的自动兼容（两种加载顺序均收敛到
+  只读集成模式；模型感知面板；精子注入与换日结算受孕显示；两套面板/开关共存；切档清理）。
+  未安装 Overhaul 时原有行为不变。
 - v1.3.0：成人商店 Sticky Steve's 上架新避孕套「无感™避孕套」（主要指标与超薄避孕套相同，
   破套率 85%）；使用它时豁免「自然至上」倾向的自控惩罚，其他避孕套保持原版行为；
   补充 ModI18N 中文名称/描述（cn_name）与测试覆盖；怀孕判定框与动作菜单（戴上/借出）
@@ -149,8 +192,10 @@ GitHub Actions 工作流（位于 `.github/workflows/`）：
 ```js
 window.COTPregCheat.version          // '1.3.0'
 window.COTPregCheat.shouldShowRoll() // 当前是否应显示判定
+window.COTPregCheat.state.mode       // 'vanilla'（独立运行）或 'overhaul'（Overhaul 集成）
 window.COTPregCheat.buildPanelHtml() // 生成人物面板 HTML
 window.COTPregCheat.state            // 内部状态（pending / lastRoll / content 等）
+window.COTPregCheat.isOverhaulActive() // 是否处于 CoT-PregnancyOverhaul 只读集成模式
 window.COTPregCheat.zeroFeelCondomKey // 'zero-feel™ condom'
 window.COTPregCheat.ensureContent()   // 手动触发物品/商店/EncounterActs 注入
 window.COTPregCheat.patchNaturePrevailsExemption() // 重新检查并修补 EncounterActs
@@ -212,6 +257,13 @@ It provides the following features (all cheat-display features except item 4 req
    When **ModI18N** is loaded, the interface is displayed in Chinese; when ModI18N is not loaded (for example, in the original English game),
    all panels, check boxes, and cheat options are automatically displayed in English.
 
+6. **Automatic compatibility with CoT-PregnancyOverhaul**
+   When **CoT-PregnancyOverhaul** has taken over `setup.Pregnancy`, this mod automatically switches to a
+   read-only integration mode: it does not compete for vanilla instant checks or the ovulation-cycle model,
+   the character panel shows Overhaul model expectations, and the check box displays the effective sperm
+   injection and overnight-settlement conception result. Both load orders work; without Overhaul, the
+   original behavior is fully preserved.
+
 ### Installation
 
 1. Open the game (this mod was developed and tested against CourseOfTemptation-ModLoader-v0.8.5e-2.101.1).
@@ -230,6 +282,8 @@ Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
   (shown as 「无感™避孕套」 when ModI18N is loaded).
 - Hide the check display: Options → **Cheat** → uncheck Pregnancy Debug.
   (This toggle is the save variable `$optpregrolldebug`; when unset it defaults to enabled.)
+- When CoT-PregnancyOverhaul is installed as well, it has its own separate **Pregnancy Overhaul Debug**
+  toggle (save variable `$optpregoverhauldebug`) for its physiology panel; the two toggles do not affect each other.
 
 ### Compatibility & Notes
 
@@ -237,6 +291,42 @@ Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
 - The check display only covers **vaginal insemination** events, because the base game only calls the pregnancy check for those events; anal, oral, and external ejaculation do not produce a check.
 - Apart from the new Zero-Feel™ Condoms themselves (85% break rate), this mod **does not change any probabilities**: it reproduces the base game's `setup.Pregnancy.will_become_pregnant` logic and `State.random()` consumption order exactly, and only records values for display.
 - If another mod has already modified `will_become_pregnant`, this mod degrades to "delegate the call and only display the result" and does not override the other mod's logic.
+- **Compatibility with CoT-PregnancyOverhaul** (detected automatically via `window.CoTPregnancyOverhaul`
+  and markers such as `setup.Pregnancy.__cotPregOverhaulWrapped`):
+  - Whether Cheat loads before or after Overhaul, both orders converge to the same read-only integration
+    mode: Cheat no longer wraps/reproduces `will_become_pregnant` (leaving Overhaul's constant `false` and
+    overnight settlement intact) and does not override Overhaul's `inseminated`. It only wraps the outer
+    `inseminated` call to compare the sperm pool / last injection record, reading the effective sperm
+    amount, condom barrier/break state, spermicide coating, and multiple-ejaculation multiplier, and
+    listens to `initiate_pregnancy` to display conception after overnight settlement. Conception is only
+    recorded when the receiver went from not-pregnant to pregnant and the pre-call Overhaul state contained
+    live sperm from the matching donor plus a viable egg window. Unrelated background NPC conceptions from
+    `simulate_npc_sex` are filtered out; only `PC`-related records or receivers/pairs observed live via
+    `inseminated` in the current save are shown, avoiding spam and preventing PC notices from being evicted.
+  - The Character and View Person panels use Overhaul's `fertility_today(pc, day, false)`,
+    `getContraception`, `expectedCycleProbability`, and `is_fertile(donor, true)` APIs to compute model
+    expectations. Condom ranges now iterate every condom in `setup.miscitems` and compute each with
+    Overhaul's real batch model before taking `[min, max]`: initial batch
+    `S0 = BASE_SPERM × donor factor × barrier × (spermicide ? SPERMICIDE_INITIAL_MULT : 1)`, daily survival
+    `DAILY_SURVIVAL × (spermicide ? SPERMICIDE_DECAY_MULT : 1)`, batches below `MIN_SPERM` skipped, and
+    egg-side `K_BASE × viability × ageFert × opt × factor`. This includes the spermicide initial ×0.5,
+    the extra daily ×0.5 decay, and `MIN_SPERM` truncation (cycle day 12 lower bound is about 0.16%, not
+    the previous barrier-only 0.61%).
+  - The two UI layers and toggles are fully independent: panel classes/IDs use `.cot-pregcheat-*` and
+    `.cot-pregov-*`, and toggle save variables are `$optpregrolldebug` and `$optpregoverhauldebug`.
+    Repeated scans never overwrite or duplicate each other's panels. The Cheat check box and Overhaul's
+    physiology card can be displayed at the same time.
+  - **Zero-Feel™ Condoms** and the **Nature Prevails** exemption remain effective: Overhaul reads the
+    condom's `fertilityMultiplier` (0.05) dynamically from `setup.miscitems` at injection time, and
+    Cheat's `EncounterActs` condition patch still applies.
+  - On slot switches / new games, Cheat primarily clears its in-memory pending/last check and live
+    insemination-observation records through SugarCube's `Save.onLoad.add`, `:storyinit`, and
+    `:enginerestart`, with `State.turns` rollback / `gameday` rollback as fallbacks. It does **not**
+    clear pending merely because SugarCube's `Engine.play` deep-clones `State.variables` (changing the
+    `V` reference) on every normal passage navigation. Overhaul's persistent state lives under
+    `V.cotPregOverhaul` and follows the save.
+  - Without Overhaul installed, this mod keeps its original `will_become_pregnant`/`inseminated` wrapping
+    path and all original features.
 - This mod wraps functions in `setup.Pregnancy` and listens to SugarCube's `:passagerender` event for the check display. The Nature Prevails exemption patches `EncounterActs` at runtime: it only appends a `_doer.condom isnot "zero-feel™ condom"` test to the existing condition, leaving the original penalty text, condom-break message, and pregnancy logic intact. The patch uses `Story.get("EncounterActs").element.textContent` (in SugarCube 2, `Passage.text` is a read-only getter) and is re-checked idempotently on `:storyready` / `:passageinit` / `:passagestart`, so it stays compatible with passages translated or replaced by ModI18N.
 - If a game update changes the `#character-dialog` / `setup.Pregnancy` structure, the panels may stop appearing; the check wrapper detects the vanilla check line and automatically degrades to result-only display if detection fails.
 - If a game update changes `EncounterActs` so that the Nature Prevails condition cannot be found, this mod leaves the passage untouched; the item, shop, and check-display features keep working.
@@ -244,6 +334,10 @@ Uninstall: remove the sideloaded mod in the Mod Manager, then reload.
 
 ### Changelog
 
+- dev (unreleased): Added automatic compatibility with CoT-PregnancyOverhaul v1.0.0 (both load orders
+  converge to a read-only integration mode; model-aware panels; sperm injection and overnight-settlement
+  conception display; coexistence of both panels/toggles; slot-switch pending cleanup). Behavior without
+  Overhaul is unchanged.
 - v1.3.0: Added Zero-Feel™ Condoms to Sticky Steve's (main stats match Ultra Thin Condoms, 85% break rate); using one exempts the wearer from the Nature Prevails Composure penalty while other condoms keep the vanilla penalty; added localized names/descriptions via `cn_name` and test coverage; the pregnancy check box and encounter action menu (Wear / Offer to Lend) now display condom names in the current language (Chinese prefers `cn_name`, English prefers `name`); switched license to MITNC-1.1.
 - v1.2.0: Implemented a bilingual interface: Chinese when ModI18N is loaded, English otherwise; also supports the Chinese "作弊开关" option label produced by ModI18N.
 - v1.1.1: Added the MIT License (LICENSE is distributed with the mod archive).
@@ -289,8 +383,10 @@ After loading, you can debug from the browser console:
 ```js
 window.COTPregCheat.version          // '1.3.0'
 window.COTPregCheat.shouldShowRoll() // whether the check should currently be shown
+window.COTPregCheat.state.mode        // 'vanilla' (standalone) or 'overhaul' (Overhaul integration)
 window.COTPregCheat.buildPanelHtml() // builds the Character panel HTML
 window.COTPregCheat.state            // internal state (pending / lastRoll / content, etc.)
+window.COTPregCheat.isOverhaulActive() // whether the read-only CoT-PregnancyOverhaul integration is active
 window.COTPregCheat.zeroFeelCondomKey // 'zero-feel™ condom'
 window.COTPregCheat.ensureContent()   // manually run item/shop/EncounterActs injection
 window.COTPregCheat.patchNaturePrevailsExemption() // re-check and patch EncounterActs
